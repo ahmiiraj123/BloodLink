@@ -4,8 +4,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 jobs:
-  typecheck:
+  validate:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -16,5 +17,7 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
-      - name: Run TypeScript check
+      - name: TypeScript check
         run: npm run typecheck
+      - name: Export Expo bundles
+        run: npx expo export --platform all
