@@ -4,7 +4,9 @@ A UK-first blood donation and blood-request mobile app for iOS and Android, buil
 
 ## Live browser test preview
 
-Open the browser test app at: https://ahmiiraj123.github.io/BloodLink/\n\nOpen the expanded personal-health workspace at: https://ahmiiraj123.github.io/BloodLink/health.html
+Open the browser test app at: https://ahmiiraj123.github.io/BloodLink/
+
+Open the expanded personal-health workspace at: https://ahmiiraj123.github.io/BloodLink/health.html
 
 The browser preview is a lightweight HTML client using the same Supabase Auth and Postgres database as the Expo app. GitHub Actions deploys the static preview; the separate Expo validation workflow runs TypeScript checking and exports the native app's web bundle as an artifact.
 
@@ -20,13 +22,13 @@ The database now includes the original blood donation workflows plus health reco
 - Donor profile with availability, explicit opt-in, and visibility settings
 - Donor search limited by row-level security to verified, active, opted-in donors
 - Hospital registration and administrator approval
-- Doctor membership applications and administrator approval
+- Hospital-managed doctor applications with specialties, working days, hours and administrator approval
 - Account linking to an active hospital and account activation before blood requests
-- Hospital blood-group test booking requests and transparent fee settings
+- Hospital appointment booking, per-doctor daily capacity, configurable booking windows and transparent test-service fees
 - Hospital verification of donor blood groups; changing a group resets verification
 - Blood requests with unique request numbers, hospital review, and doctor/admin urgency escalation
 - Donation history, hospital verification and recognition points
-- In-app conversation/message tables, account blocking and user reports
+- Private in-app donor/requester chat, account blocking and user reports
 - In-app, email-outbox and push-outbox notification workflows; Resend and native push delivery require provider/platform configuration
 - Row Level Security and column-level grants for sensitive profile fields
 
@@ -34,7 +36,7 @@ The database now includes the original blood donation workflows plus health reco
 
 1. Open the [BloodLink Health workspace](https://ahmiiraj123.github.io/BloodLink/health.html).
 2. Sign in with a confirmed test account and save a profile.
-3. Open **Hospitals & activation**. If no verified hospital exists yet, the administrator must approve a submitted hospital first.
+3. Open **Hospitals** to find approved hospitals and review your current hospital link. Hospital accounts must be approved by an administrator before managing patients or appointments.
 4. Link an active hospital and activate the account before submitting a request.
 5. Donor search requires an active profile, explicit availability/opt-in, and a hospital-verified blood group.
 6. Test notification delivery only after a delivery worker and provider credentials are configured.
