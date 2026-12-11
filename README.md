@@ -4,15 +4,18 @@ A UK-first blood donation and blood-request mobile app for iOS and Android, buil
 
 ## Live browser test preview
 
-Open the browser test app at: https://ahmiiraj123.github.io/BloodLink/
+Open the blood donation preview at: https://ahmiiraj123.github.io/BloodLink/
 
-The browser preview is the unified BloodLink interface, using the same Supabase Auth and Postgres database as the Expo app. GitHub Actions deploys the static preview; the separate Expo validation workflow runs TypeScript checking and exports the native app's web bundle as an artifact.
+- End-user health workspace: https://ahmiiraj123.github.io/BloodLink/health.html
+- Separate platform administration: https://ahmiiraj123.github.io/BloodLink/admin.html
+
+The health workspace and native Health tab use the shared Supabase Auth and Postgres database. Platform administration uses a separate role model and server-enforced permissions. GitHub Actions deploys the static pages and validates the browser scripts, TypeScript and Expo web export.
 
 ## Current status
 
-The database now includes the original blood donation workflows plus health records, hospital doctors, appointment slots and bookings, patient encounters, medicines, allergies, conditions, test results, time-limited health-record sharing, hospital-link confirmation, private accepted-donor contact details, in-app notifications, email outbox and push outbox. The unified browser interface includes patient, hospital and admin dashboards. See [Health platform implementation notes](docs/HEALTH_PLATFORM.md).
+The database now includes the original blood donation workflows plus health records, hospital doctors, appointment slots and bookings, patient encounters, medicines, allergies, conditions, test results, time-limited health-record sharing, hospital-link confirmation, private accepted-donor contact details, in-app notifications, email outbox and push outbox. The health workspace includes patient, hospital and healthcare workflows; platform administration is in the separate `admin.html` console. See [Health platform implementation notes](docs/HEALTH_PLATFORM.md).
 
-**Important:** the first administrator account has been assigned. Email and Expo push dispatchers are deployed, but email delivery requires the Resend secrets documented in `docs/HEALTH_PLATFORM.md`; native push requires valid Expo/EAS and platform credentials. The app is a prototype and is not ready for real patient data or public medical use.
+**Fresh-start status:** existing user accounts and user-created records have been removed; database schema, migration history and three generic platform settings were preserved. The initial Super Admin must now be created from `admin.html` using the allowlisted owner email and must enrol an authenticator MFA factor. No platform admin account currently exists. Email and Expo push dispatchers are deployed, but email delivery requires the Resend secrets documented in `docs/HEALTH_PLATFORM.md`; native push requires valid Expo/EAS and platform credentials. The app is a prototype and is not ready for real patient data or public medical use.
 
 ## Features
 
@@ -32,8 +35,8 @@ The database now includes the original blood donation workflows plus health reco
 
 ## Testing the browser preview
 
-1. Open the [unified BloodLink app](https://ahmiiraj123.github.io/BloodLink/).
-2. Sign in with a confirmed test account and save a profile.
+1. Open [Platform administration](https://ahmiiraj123.github.io/BloodLink/admin.html) and create the first Super Admin with the allowlisted owner email. Enrol and verify an authenticator MFA factor. Email confirmation may be required.
+2. Open the [Health workspace](https://ahmiiraj123.github.io/BloodLink/health.html), create a confirmed test account and save a profile.
 3. Open **Hospitals** to find approved hospitals and review your current hospital link. Hospital accounts must be approved by an administrator before managing patients or appointments.
 4. Link an active hospital and activate the account before submitting a request.
 5. Donor search requires an active profile, explicit availability/opt-in, and a hospital-verified blood group.
@@ -60,8 +63,8 @@ Install Node.js LTS, run `npm install`, copy `.env.example` to `.env`, set the p
 
 The pull-request validation workflow runs the TypeScript check and exports the Expo web bundle before changes are merged.
 
-1. Open the browser preview when the GitHub Pages workflow has deployed.
-2. Create an account with an email address you can access. If email confirmation is enabled, confirm the message before signing in.
+1. Open [Platform administration](https://ahmiiraj123.github.io/BloodLink/admin.html) and complete first-owner setup with the allowlisted email, email confirmation if required, and authenticator MFA.
+2. Open the [Health workspace](https://ahmiiraj123.github.io/BloodLink/health.html) and create an end-user account with an email address you can access. If email confirmation is enabled, confirm the message before signing in.
 3. Save a profile, explicitly opt in to donor search, then search for it from a second test account.
 4. Submit a test request and verify it appears only in the submitting account's request list.
 
