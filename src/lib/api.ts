@@ -35,10 +35,13 @@ async function flushNotificationQueues() {
     const client = requireBackend();
     const { data: { session } } = await client.auth.getSession();
     if (!session) return;
-    await Promise.all([
-      client.functions.invoke('bloodlink-email-dispatcher', { body: { limit: 10 } }),
-      client.functions.invoke('bloodlink-push-dispatcher', { body: { limit: 10 } }),
-    ]);
+    for (let batch = 0; batch < 10; batch += 1) {
+      const [emailResult, pushResult] = await Promise.all([
+        client.functions.invoke('bloodlink-email-dispatcher', { body: { limit: 10 } }),
+        client.functions.invoke('bloodlink-push-dispatcher', { body: { limit: 10 } }),
+      ]);
+      if ((Number(emailResult.data?.claimed) || 0) < 10 && (Number(pushResult.data?.claimed) || 0) < 10) break;
+    }
   } catch (error) {
     // The primary action should succeed even if an external notification provider is not configured.
     console.warn('BloodLink notification dispatch is pending configuration or retry.', error);
