@@ -36,7 +36,7 @@ alter table public.blood_requests enable row level security;
 
 create policy "Donor directory is visible to signed-in users"
 on public.profiles for select to authenticated
-using (contact_opt_in = true or id = (select auth.uid()));
+using ((contact_opt_in = true and is_available = true) or id = (select auth.uid()));
 
 create policy "Users create own profile"
 on public.profiles for insert to authenticated
@@ -59,6 +59,12 @@ create policy "Owners update own pending requests"
 on public.blood_requests for update to authenticated
 using (requester_id = (select auth.uid()) and status = 'pending_review')
 with check (requester_id = (select auth.uid()) and status = 'pending_review');
+
+-- Restrict client privileges; row-level policies still control which rows can be accessed.
+revoke all on table public.profiles from anon, authenticated;
+revoke all on table public.blood_requests from anon, authenticated;
+grant select, insert, update on table public.profiles to authenticated;
+grant select, insert, update on table public.blood_requests to authenticated;
 
 -- Do not expose the project's automatic RLS helper RPC to client roles.
 revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
