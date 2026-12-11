@@ -2,6 +2,12 @@
 
 A UK-first blood donation and blood-request mobile app for iOS and Android, built with Expo React Native, TypeScript and Supabase.
 
+## Live browser test preview
+
+Open the live browser test app at: https://ibhuapplvzaquftpaygz.supabase.co/functions/v1/bloodlink-preview
+
+This lightweight web test client is hosted as a public Supabase Edge Function and uses the same Supabase Auth and Postgres database as the app. GitHub Pages deployment is not used because the connected GitHub integration cannot create the Pages site in repository settings. The GitHub Actions workflow validates TypeScript and exports the Expo web bundle as an artifact.
+
 ## Current status
 
 The app screens are now connected to Supabase Auth and live database operations. Users can register or sign in, save their donor profile, opt in to the donor directory, search available opted-in donors, submit blood requests for review, and view their own requests. The UI no longer displays fictional donor profiles.
