@@ -126,14 +126,14 @@ export async function createBloodRequest(input: {
   const { data: activated, error: activationError } = await client.rpc('is_fully_activated');
   if (activationError) throw activationError;
   if (!activated) throw new Error('Activate your account and link an active hospital before submitting a blood request.');
-  const { data, error } = await client.from('blood_requests').insert({
-    requester_id: authData.user.id,
-    blood_group: input.blood_group,
-    area: input.area.trim(),
-    hospital_name: input.hospital_name?.trim() || null,
-    details: input.details?.trim() || null,
-    hospital_id: profile?.linked_hospital_id ?? null,
-  }).select('id, requester_id, blood_group, area, hospital_name, details, status, created_at').single();
+  const { data, error } = await client.rpc('create_blood_request', {
+    p_blood_group: input.blood_group,
+    p_area: input.area.trim(),
+    p_hospital_id: profile?.linked_hospital_id ?? null,
+    p_hospital_name: input.hospital_name?.trim() || null,
+    p_details: input.details?.trim() || null,
+    p_reason: input.details?.trim() || null,
+  });
   if (error) throw error;
   return data as BloodRequest;
 }
