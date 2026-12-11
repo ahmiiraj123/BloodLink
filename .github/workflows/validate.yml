@@ -12,10 +12,6 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: bloodlink-pages
-  cancel-in-progress: true
-
 jobs:
   validate:
     runs-on: ubuntu-latest
