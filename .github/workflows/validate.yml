@@ -27,6 +27,8 @@ jobs:
         run: npm install
       - name: TypeScript check
         run: npm run typecheck
+      - name: Validate BloodLink Health browser script
+        run: node scripts/check-health-html.mjs
       - name: Export Expo web preview
         run: npx expo export --platform web
       - name: Upload web preview artifact
