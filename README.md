@@ -4,24 +4,40 @@ A UK-first blood donation and blood-request mobile app for iOS and Android, buil
 
 ## Live browser test preview
 
-Open the live browser test app at: https://ibhuapplvzaquftpaygz.supabase.co/functions/v1/bloodlink-preview
+Open the browser test app at: https://ahmiiraj123.github.io/BloodLink/
 
-This lightweight web test client is hosted as a public Supabase Edge Function and uses the same Supabase Auth and Postgres database as the app. GitHub Pages deployment is not used because the connected GitHub integration cannot create the Pages site in repository settings. The GitHub Actions workflow validates TypeScript and exports the Expo web bundle as an artifact.
+The browser preview is a lightweight HTML client using the same Supabase Auth and Postgres database as the Expo app. GitHub Actions deploys the static preview; the separate Expo validation workflow runs TypeScript checking and exports the native app's web bundle as an artifact.
 
 ## Current status
 
-The app screens are now connected to Supabase Auth and live database operations. Users can register or sign in, save their donor profile, opt in to the donor directory, search available opted-in donors, submit blood requests for review, and view their own requests. The UI no longer displays fictional donor profiles.
+The database now includes role-safe user profiles, hospitals and doctor memberships, account activation and hospital linking, hospital-verified blood groups, transparent blood-test service fees, request review and urgency escalation, donation history and points, in-app chat tables, reporting/blocking, and notification queues. The browser preview now includes hospital onboarding, linking/activation, test booking requests, hospital tools, and administrator review queues.
 
-The database is provisioned in Supabase EU Central (Frankfurt). Row Level Security is enabled on both user-facing tables, client grants are limited to SELECT/INSERT/UPDATE for signed-in users, and anonymous table access is revoked.
+**Important:** the first administrator still needs to be assigned to the correct account. Email, push and SMS delivery workers are not yet connected; notification jobs are queued only. The app is a prototype and is not ready for real patient data or public medical use.
 
 ## Features
 
-- Email registration and sign-in
-- Donor profile with blood group, general area, availability and explicit directory opt-in
-- Donor search filtered by blood group and area
-- Blood request submission and private list of the signed-in user's requests
-- Row Level Security policies and least-privilege client table grants
-- Expo web preview build and GitHub Actions validation workflow
+- Email registration and sign-in with live-site confirmation redirect
+- Donor profile with availability, explicit opt-in, and visibility settings
+- Donor search limited by row-level security to verified, active, opted-in donors
+- Hospital registration and administrator approval
+- Doctor membership applications and administrator approval
+- Account linking to an active hospital and account activation before blood requests
+- Hospital blood-group test booking requests and transparent fee settings
+- Hospital verification of donor blood groups; changing a group resets verification
+- Blood requests with unique request numbers, hospital review, and doctor/admin urgency escalation
+- Donation history, hospital verification and recognition points
+- In-app conversation/message tables, account blocking and user reports
+- Notification outbox for email/push/SMS/in-app jobs (delivery integrations still pending)
+- Row Level Security and column-level grants for sensitive profile fields
+
+## Testing the browser preview
+
+1. Open the live browser preview.
+2. Sign in with a confirmed test account and save a profile.
+3. Open **Hospitals & activation**. If no verified hospital exists yet, the administrator must approve a submitted hospital first.
+4. Link an active hospital and activate the account before submitting a request.
+5. Donor search requires an active profile, explicit availability/opt-in, and a hospital-verified blood group.
+6. Test notification delivery only after a delivery worker and provider credentials are configured.
 
 ## Stack
 
