@@ -43,7 +43,7 @@ export async function signInWithEmail(email: string, password: string) {
 }
 
 export async function registerWithEmail(email: string, password: string) {
-  const { data, error } = await requireBackend().auth.signUp({ email: email.trim(), password });
+  const { data, error } = await requireBackend().auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: 'https://ahmiiraj123.github.io/BloodLink/' } });
   if (error) throw error;
   return data;
 }
@@ -76,9 +76,17 @@ export async function saveDonorProfile(profile: {
   const { data: authData, error: authError } = await client.auth.getUser();
   if (authError) throw authError;
   if (!authData.user) throw new Error('Sign in to save your donor profile.');
+  const payload = { ...profile, updated_at: new Date().toISOString() };
+  const { data: existing, error: readError } = await client.from('profiles')
+    .select('id').eq('id', authData.user.id).maybeSingle();
+  if (readError) throw readError;
+  const write = existing
+    ? await client.from('profiles').update(payload).eq('id', authData.user.id)
+    : await client.from('profiles').insert({ id: authData.user.id, ...payload });
+  if (write.error) throw write.error;
   const { data, error } = await client.from('profiles')
-    .upsert({ id: authData.user.id, ...profile, updated_at: new Date().toISOString() })
-    .select('id, display_name, blood_group, area, is_available, contact_opt_in').single();
+    .select('id, display_name, blood_group, area, is_available, contact_opt_in')
+    .eq('id', authData.user.id).single();
   if (error) throw error;
   return data as DonorProfile;
 }
@@ -111,7 +119,6 @@ export async function createBloodRequest(input: {
     area: input.area.trim(),
     hospital_name: input.hospital_name?.trim() || null,
     details: input.details?.trim() || null,
-    status: 'pending_review',
   }).select('id, requester_id, blood_group, area, hospital_name, details, status, created_at').single();
   if (error) throw error;
   return data as BloodRequest;
