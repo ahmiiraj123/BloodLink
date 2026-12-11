@@ -195,3 +195,18 @@ export async function requestDoctorAccess(hospitalId: string, registrationNumber
   });
   if (error) throw error;
 }
+
+export async function registerPushDeviceToken(expoPushToken: string, deviceLabel?: string) {
+  const client = requireBackend();
+  const { data: authData, error: authError } = await client.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) throw new Error('Sign in before registering push notifications.');
+  const { error } = await client.from('push_device_tokens').upsert({
+    user_id: authData.user.id,
+    expo_push_token: expoPushToken,
+    device_label: deviceLabel ?? 'mobile device',
+    enabled: true,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: 'expo_push_token' });
+  if (error) throw error;
+}
