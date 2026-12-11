@@ -18,4 +18,4 @@ function checkPage(path, required) {
 
 checkPage('index.html', ['createClient', 'signInWithPassword', 'loadAdminDashboard']);
 checkPage('health.html', ['hospital_doctors', 'appointment_slots', 'patient_encounters', 'health_record_shares', 'app_notifications']);
-checkPage('admin.html', ['platform_admin_bootstrap', 'platform_admin_overview', 'platform_admin_upsert_manager', 'platform_admin_create_task', 'platform_admin_review_hospital', 'platform_admin_recent_audit']);
+checkPage('admin.html', ['platform_admin_bootstrap', 'platform_admin_overview', 'platform_admin_upsert_manager', 'platform_admin_create_task', 'platform_admin_review_hospital', 'platform_admin_recent_audit', 'platform_admin_list_users', 'platform_admin_set_user_status', 'challengeAndVerify']);
