@@ -4,7 +4,7 @@ A UK-first blood donation and blood-request mobile app for iOS and Android, buil
 
 ## Current status
 
-The repository contains the first mobile UI prototype, typed Supabase API helpers, an initial database schema, and automated validation workflow. The app currently uses fictional local demo data in its screens; authentication and real database data are not yet wired into the screens.
+The Supabase project is connected and the initial database has been created. It contains `profiles` and `blood_requests` tables with Row Level Security enabled. The repository contains the first mobile UI prototype and typed Supabase API helpers. The current screens still use fictional local demo data; authentication and live database data must be connected to the UI before real-world testing.
 
 ## Features in the prototype
 
@@ -13,7 +13,7 @@ The repository contains the first mobile UI prototype, typed Supabase API helper
 - Blood request form prototype
 - Donor profile and availability controls (local demo state)
 - Supabase API helpers for email authentication, profile saving, donor search, and blood requests
-- Row Level Security starter policies in `supabase/schema.sql`
+- Row Level Security policies in `supabase/schema.sql`
 
 ## Stack
 
@@ -21,19 +21,17 @@ The repository contains the first mobile UI prototype, typed Supabase API helper
 - Supabase Auth and Postgres
 - GitHub Actions for type checking and Expo bundle validation
 
-## Configuration
+## Supabase project
 
-The app is designed to read these public client values from environment variables:
-
-- `EXPO_PUBLIC_SUPABASE_URL`
-- `EXPO_PUBLIC_SUPABASE_ANON_KEY`
-
-Never put a Supabase service-role key in the mobile app or commit secrets to GitHub.
+- Project URL: `https://ibhuapplvzaquftpaygz.supabase.co`
+- Region: EU Central (Frankfurt)
+- Public client configuration uses `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` (a Supabase publishable key is also supported in this variable).
+- Never put a Supabase service-role/secret key in the mobile app or commit it to GitHub.
 
 ## Local development
 
-Install Node.js LTS, run `npm install`, copy `.env.example` to `.env`, add the public Supabase project URL and anon/publishable key once a project exists, then run `npx expo start`.
+Install Node.js LTS, run `npm install`, copy `.env.example` to `.env`, set the project URL and publishable/anon client key, then run `npx expo start`.
 
 ## Safety and privacy
 
-Do not use real donor or patient data until the data-protection, security, safeguarding, moderation, and clinical-safety processes have been reviewed. BloodLink is a community coordination tool, not medical advice or an emergency service. Users must follow NHS Blood and Transplant and hospital guidance.
+Do not use real donor or patient data until data-protection, security, safeguarding, moderation, and clinical-safety processes have been reviewed. BloodLink is a community coordination tool, not medical advice or an emergency service. Users must follow NHS Blood and Transplant and hospital guidance.
