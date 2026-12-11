@@ -36,6 +36,8 @@ Install Node.js LTS, run `npm install`, copy `.env.example` to `.env`, set the p
 
 ## Testing
 
+The pull-request validation workflow runs the TypeScript check and exports the Expo web bundle before changes are merged.
+
 1. Open the browser preview when the GitHub Pages workflow has deployed.
 2. Create an account with an email address you can access. If email confirmation is enabled, confirm the message before signing in.
 3. Save a profile, explicitly opt in to donor search, then search for it from a second test account.
