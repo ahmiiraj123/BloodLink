@@ -67,4 +67,8 @@ grant select, insert, update on table public.profiles to authenticated;
 grant select, insert, update on table public.blood_requests to authenticated;
 
 -- Do not expose the project's automatic RLS helper RPC to client roles.
-revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
+do $ begin
+  if to_regprocedure('public.rls_auto_enable()') is not null then
+    execute 'revoke execute on function public.rls_auto_enable() from public, anon, authenticated';
+  end if;
+end $;
