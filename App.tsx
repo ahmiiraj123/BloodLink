@@ -4,11 +4,11 @@ import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import type { User } from '@supabase/supabase-js';
 import {
   BloodGroup, BloodRequest, DonorProfile, createBloodRequest, findAvailableDonors,
-  getCurrentUser, getMyBloodRequests, getMyProfile, registerWithEmail, saveDonorProfile,
+  activateMyProfile, getActiveHospitals, getCurrentUser, getMyBloodRequests, getMyProfile, Hospital, linkMyHospital, registerHospital, registerWithEmail, saveDonorProfile,
   signInWithEmail, signOut,
 } from './src/lib/api';
 
-type Tab = 'Home' | 'Find donors' | 'Requests' | 'Profile';
+type Tab = 'Home' | 'Find donors' | 'Requests' | 'Profile' | 'Hospitals';
 const bloodGroups: BloodGroup[] = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
 export default function App() {
@@ -34,6 +34,18 @@ export default function App() {
   const [requestArea, setRequestArea] = useState('');
   const [requestHospital, setRequestHospital] = useState('');
   const [requestDetails, setRequestDetails] = useState('');
+  const [hospitals, setHospitals] = useState<Hospital[]>([]);
+  const [selectedHospitalId, setSelectedHospitalId] = useState('');
+  const [linkedHospitalId, setLinkedHospitalId] = useState<string | null>(null);
+  const [activationStatus, setActivationStatus] = useState('incomplete');
+  const [bloodGroupVerified, setBloodGroupVerified] = useState(false);
+  const [hospitalName, setHospitalName] = useState('');
+  const [hospitalAddress, setHospitalAddress] = useState('');
+  const [hospitalPostcode, setHospitalPostcode] = useState('');
+  const [hospitalArea, setHospitalArea] = useState('');
+  const [doctorRegistration, setDoctorRegistration] = useState('');
+  const [visibility, setVisibility] = useState<'hidden' | 'hospitals_only' | 'all_users'>('hidden');
+  const [allowInAppContact, setAllowInAppContact] = useState(true);
 
   const notify = (text: string, isError = false) => {
     setMessage(isError ? '' : text);
@@ -48,7 +60,15 @@ export default function App() {
       setProfileArea(profile.area);
       setAvailable(profile.is_available);
       setContactOptIn(profile.contact_opt_in);
+      setLinkedHospitalId(profile.linked_hospital_id ?? null);
+      setActivationStatus(profile.activation_status ?? 'incomplete');
+      setBloodGroupVerified(!!profile.blood_group_verified);
+      setVisibility(profile.donor_visibility ?? (profile.contact_opt_in ? 'all_users' : 'hidden'));
+      setAllowInAppContact(profile.allow_in_app_contact !== false);
     }
+  }, []);
+  const loadHospitals = useCallback(async () => {
+    setHospitals(await getActiveHospitals());
   }, []);
 
   const loadDonors = useCallback(async () => {
@@ -83,17 +103,24 @@ export default function App() {
               setProfileArea(profile.area);
               setAvailable(profile.is_available);
               setContactOptIn(profile.contact_opt_in);
+              setLinkedHospitalId(profile.linked_hospital_id ?? null);
+              setActivationStatus(profile.activation_status ?? 'incomplete');
+              setBloodGroupVerified(!!profile.blood_group_verified);
+              setVisibility(profile.donor_visibility ?? (profile.contact_opt_in ? 'all_users' : 'hidden'));
+              setAllowInAppContact(profile.allow_in_app_contact !== false);
             }
-          } catch (e) { if (active) notify(e instanceof Error ? e.message : 'Could not load your profile.', true); }
+            if (active) await loadHospitals();
+          } catch (e) { if (active) notify(e instanceof Error ? e.message : 'Could not load your profile or hospitals.', true); }
         }
       } catch (e) {
         if (active) notify(e instanceof Error ? e.message : 'Could not connect to the backend.', true);
       } finally { if (active) setLoading(false); }
     })();
     return () => { active = false; };
-  }, []);
+  }, [loadHospitals]);
 
   useEffect(() => { if (user && tab === 'Find donors') void loadDonors(); }, [user, tab, loadDonors]);
+  useEffect(() => { if (user && tab === 'Hospitals') void loadHospitals(); }, [user, tab, loadHospitals]);
   useEffect(() => { if (user && tab === 'Requests') void loadRequests(); }, [user, tab, loadRequests]);
 
   const runAction = async (action: () => Promise<void>) => {
@@ -119,6 +146,7 @@ export default function App() {
       const result = await signInWithEmail(email, password);
       setUser(result.user);
       await loadProfile();
+      await loadHospitals();
       notify('Signed in successfully.');
     }
   });
@@ -131,9 +159,13 @@ export default function App() {
       area: profileArea.trim(),
       is_available: available,
       contact_opt_in: contactOptIn,
+      donor_visibility: contactOptIn ? visibility : 'hidden',
+      allow_in_app_contact: allowInAppContact,
     });
     setProfileName(saved.display_name);
-    notify('Your profile has been saved securely.');
+    setActivationStatus(saved.activation_status ?? activationStatus);
+    setBloodGroupVerified(!!saved.blood_group_verified);
+    notify('Profile saved. Your blood group is not searchable until an approved hospital verifies it.');
   });
 
   const handleCreateRequest = () => runAction(async () => {
@@ -149,6 +181,27 @@ export default function App() {
     notify('Request submitted for review. It is not an emergency service.');
   });
 
+
+  const handleLinkHospital = (hospitalId: string) => runAction(async () => {
+    await linkMyHospital(hospitalId);
+    setLinkedHospitalId(hospitalId);
+    await loadProfile();
+    notify('Hospital linked. Activate your account to submit blood requests.');
+  });
+  const handleActivateProfile = () => runAction(async () => {
+    await activateMyProfile();
+    await loadProfile();
+    notify('Your account is active. Donor blood-group verification is a separate step.');
+  });
+  const handleRegisterHospital = () => runAction(async () => {
+    if (!hospitalName.trim() || !hospitalAddress.trim() || !hospitalPostcode.trim() || !hospitalArea.trim() || !doctorRegistration.trim()) {
+      throw new Error('Enter hospital details and your professional registration number.');
+    }
+    await registerHospital({ name: hospitalName, address: hospitalAddress, postcode: hospitalPostcode, area: hospitalArea, professional_registration_number: doctorRegistration });
+    setHospitalName(''); setHospitalAddress(''); setHospitalPostcode(''); setHospitalArea(''); setDoctorRegistration('');
+    await loadHospitals();
+    notify('Hospital and doctor application submitted. Both require administrator verification.');
+  });
   const Header = ({ eyebrow, title, subtitle }: { eyebrow: string; title: string; subtitle: string }) => (
     <View style={styles.header}><Text style={styles.eyebrow}>{eyebrow.toUpperCase()}</Text><Text style={styles.title}>{title}</Text><Text style={styles.subtitle}>{subtitle}</Text></View>
   );
@@ -231,6 +284,41 @@ export default function App() {
     </>
   );
 
+
+  const renderHospitals = () => (
+    <>
+      <Header eyebrow="Hospital network" title="Hospitals & activation" subtitle="Link your account to an approved hospital. Only active accounts can submit blood requests." />
+      {!user ? <AuthCard /> : <>
+        <Notice title="Account status">{'Status: ' + activationStatus + '. ' + (bloodGroupVerified ? 'Your blood group is hospital verified.' : 'Your blood group is not yet verified for donor search.')}</Notice>
+        <Text style={styles.sectionTitle}>Verified hospitals</Text>
+        {hospitals.length ? hospitals.map((hospital) => (
+          <View key={hospital.id} style={styles.requestCard}>
+            <Text style={styles.cardTitle}>{hospital.name}</Text>
+            <Text style={styles.muted}>{hospital.address}, {hospital.postcode} · {hospital.area}</Text>
+            <TouchableOpacity style={styles.refreshButton} onPress={() => { setSelectedHospitalId(hospital.id); void handleLinkHospital(hospital.id); }}>
+              <Text style={styles.textButtonText}>{linkedHospitalId === hospital.id ? 'Linked hospital' : 'Link this hospital'}</Text>
+            </TouchableOpacity>
+          </View>
+        )) : <View style={styles.emptyState}><Text style={styles.cardTitle}>No verified hospitals listed yet</Text><Text style={styles.muted}>Hospital listings must be submitted and approved by an administrator.</Text></View>}
+        <View style={styles.formCard}>
+          <Text style={styles.cardTitle}>Activate your account</Text>
+          <Text style={styles.muted}>Complete your profile, link an active hospital, then activate. Your own blood group does not need to be verified to request blood for someone else.</Text>
+          <PrimaryButton label="Activate my account" onPress={handleActivateProfile} />
+        </View>
+        <View style={styles.formCard}>
+          <Text style={styles.cardTitle}>Register a hospital / apply as a doctor</Text>
+          <Text style={styles.muted}>Use official hospital details and your professional registration. The listing and doctor access remain pending until reviewed.</Text>
+          <Text style={styles.fieldLabel}>Hospital name</Text><TextInput style={styles.input} value={hospitalName} onChangeText={setHospitalName} placeholder="Official hospital name" placeholderTextColor="#8B939F" />
+          <Text style={styles.fieldLabel}>Full address</Text><TextInput style={styles.input} value={hospitalAddress} onChangeText={setHospitalAddress} placeholder="Street and town" placeholderTextColor="#8B939F" />
+          <Text style={styles.fieldLabel}>Postcode</Text><TextInput style={styles.input} value={hospitalPostcode} onChangeText={setHospitalPostcode} placeholder="IG1 1AA" placeholderTextColor="#8B939F" autoCapitalize="characters" />
+          <Text style={styles.fieldLabel}>Area</Text><TextInput style={styles.input} value={hospitalArea} onChangeText={setHospitalArea} placeholder="Ilford" placeholderTextColor="#8B939F" />
+          <Text style={styles.fieldLabel}>Professional registration number</Text><TextInput style={styles.input} value={doctorRegistration} onChangeText={setDoctorRegistration} placeholder="GMC or relevant registration" placeholderTextColor="#8B939F" />
+          <PrimaryButton label="Submit hospital and doctor application" onPress={handleRegisterHospital} />
+        </View>
+      </>}
+    </>
+  );
+
   const renderProfile = () => (
     <>
       <Header eyebrow="Your account" title="Donor profile" subtitle="Manage your account and decide whether your donor profile appears in the directory." />
@@ -242,7 +330,9 @@ export default function App() {
           <View style={styles.bloodGrid}>{bloodGroups.map((item) => <TouchableOpacity key={item} onPress={() => setProfileGroup(profileGroup === item ? '' : item)} style={[styles.bloodOption, profileGroup === item && styles.bloodOptionSelected]}><Text style={[styles.bloodOptionText, profileGroup === item && styles.bloodOptionTextSelected]}>{item}</Text></TouchableOpacity>)}</View>
           <Text style={styles.fieldLabel}>General area</Text><TextInput style={styles.input} value={profileArea} onChangeText={setProfileArea} placeholder="e.g. Ilford" placeholderTextColor="#8B939F" />
           <View style={styles.settingRow}><View style={styles.settingCopy}><Text style={styles.cardTitle}>Available to donate</Text><Text style={styles.muted}>This is not a medical eligibility assessment.</Text></View><Switch value={available} onValueChange={setAvailable} trackColor={{ false: '#D8DDE4', true: '#E7A2AA' }} thumbColor={available ? '#C9293B' : '#FFFFFF'} /></View>
-          <View style={styles.settingRow}><View style={styles.settingCopy}><Text style={styles.cardTitle}>Show me in donor search</Text><Text style={styles.muted}>Shares your display name, blood group and general area with signed-in users.</Text></View><Switch value={contactOptIn} onValueChange={setContactOptIn} trackColor={{ false: '#D8DDE4', true: '#E7A2AA' }} thumbColor={contactOptIn ? '#C9293B' : '#FFFFFF'} /></View>
+          <View style={styles.settingRow}><View style={styles.settingCopy}><Text style={styles.cardTitle}>Show me in donor search</Text><Text style={styles.muted}>Only hospital-verified blood groups are shown to other users.</Text></View><Switch value={contactOptIn} onValueChange={(v) => { setContactOptIn(v); setVisibility(v ? 'all_users' : 'hidden'); }} trackColor={{ false: '#D8DDE4', true: '#E7A2AA' }} thumbColor={contactOptIn ? '#C9293B' : '#FFFFFF'} /></View>
+          <View style={styles.settingRow}><View style={styles.settingCopy}><Text style={styles.cardTitle}>Allow in-app contact</Text><Text style={styles.muted}>Let requesters message you about a blood request.</Text></View><Switch value={allowInAppContact} onValueChange={setAllowInAppContact} trackColor={{ false: '#D8DDE4', true: '#E7A2AA' }} thumbColor={allowInAppContact ? '#C9293B' : '#FFFFFF'} /></View>
+          <Text style={styles.muted}>Blood group status: {bloodGroupVerified ? 'Verified by hospital' : 'Not verified'} · Account status: {activationStatus}</Text>
           <PrimaryButton label="Save donor profile" onPress={handleSaveProfile} />
         </View>
         <Notice title="Your privacy">Only your chosen display name, blood group and general area are shown in the donor directory when you opt in and mark yourself available. Do not enter patient details.</Notice>
@@ -258,10 +348,10 @@ export default function App() {
       {!!errorMessage && <View style={styles.errorMessage}><Text style={styles.errorText}>{errorMessage}</Text></View>}
       {loading ? <View style={styles.loading}><ActivityIndicator size="large" color="#C9293B" /><Text style={styles.muted}>Connecting securely…</Text></View> : <>
         <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          {tab === 'Home' && renderHome()}{tab === 'Find donors' && renderFindDonors()}{tab === 'Requests' && renderRequests()}{tab === 'Profile' && renderProfile()}
+          {tab === 'Home' && renderHome()}{tab === 'Find donors' && renderFindDonors()}{tab === 'Requests' && renderRequests()}{tab === 'Profile' && renderProfile()}{tab === 'Hospitals' && renderHospitals()}
           <Text style={styles.footer}>BloodLink is a community coordination prototype, not medical advice or an emergency service.</Text>
         </ScrollView>
-        <View style={styles.tabBar}>{([['Home', 'Home'], ['Find donors', 'Find'], ['Requests', 'Requests'], ['Profile', 'Profile']] as [Tab, string][]).map(([value, label]) => (
+        <View style={styles.tabBar}>{([['Home', 'Home'], ['Find donors', 'Find'], ['Requests', 'Requests'], ['Hospitals', 'Hospitals'], ['Profile', 'Profile']] as [Tab, string][]).map(([value, label]) => (
           <TouchableOpacity key={value} style={styles.tabItem} onPress={() => { setTab(value); notify(''); }} accessibilityRole="button" accessibilityState={{ selected: tab === value }}>
             <View style={[styles.tabIndicator, tab === value && styles.tabIndicatorActive]} /><Text style={[styles.tabLabel, tab === value && styles.tabLabelActive]}>{label}</Text>
           </TouchableOpacity>
