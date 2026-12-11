@@ -1,0 +1,4 @@
+-- One-time production bootstrap migration.
+-- The production admin was assigned after the account was confirmed.
+-- Intentionally a no-op on fresh projects; create and confirm the first account,
+-- then assign the admin role through a trusted operator procedure.
