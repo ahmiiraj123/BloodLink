@@ -30,6 +30,21 @@ export type BloodRequest = {
   created_at: string;
 };
 
+async function flushNotificationQueues() {
+  try {
+    const client = requireBackend();
+    const { data: { session } } = await client.auth.getSession();
+    if (!session) return;
+    await Promise.all([
+      client.functions.invoke('bloodlink-email-dispatcher', { body: { limit: 10 } }),
+      client.functions.invoke('bloodlink-push-dispatcher', { body: { limit: 10 } }),
+    ]);
+  } catch (error) {
+    // The primary action should succeed even if an external notification provider is not configured.
+    console.warn('BloodLink notification dispatch is pending configuration or retry.', error);
+  }
+}
+
 function requireBackend() {
   if (!isSupabaseConfigured || !supabase) throw new Error('The secure backend has not been configured yet.');
   return supabase;
@@ -135,6 +150,7 @@ export async function createBloodRequest(input: {
     p_reason: input.details?.trim() || null,
   });
   if (error) throw error;
+  await flushNotificationQueues();
   return data as BloodRequest;
 }
 
