@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101f36">
+<meta name="robots" content="noindex,nofollow">
+<title>BloodLink Platform Administration</title>
+<style>
+:root{color-scheme:light;--ink:#142238;--muted:#627187;--line:#dce4ee;--soft:#f4f7fb;--navy:#101f36;--blue:#245bd6;--red:#b42336;--green:#087e67;--white:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--soft);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input,textarea,select{font:inherit}button{cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}.hidden{display:none!important}.shell{max-width:1440px;margin:auto;min-height:100vh;background:white;display:grid;grid-template-columns:238px minmax(0,1fr)}.side{background:var(--navy);color:white;padding:24px 16px;display:flex;flex-direction:column;gap:20px}.brand{display:flex;align-items:center;gap:10px;font-weight:850;font-size:18px}.mark{width:36px;height:36px;border-radius:10px;background:#e4485b;display:grid;place-items:center;color:white;font-size:20px}.side small{color:#b8c5d7}.nav{display:grid;gap:6px}.nav button{border:0;text-align:left;padding:11px 12px;border-radius:9px;background:transparent;color:#d8e1ee;font-weight:650}.nav button.active,.nav button:hover{background:#253955;color:white}.side-foot{margin-top:auto;display:grid;gap:10px}.main{min-width:0}.top{height:72px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:14px;padding:0 28px}.content{padding:28px;max-width:1200px;margin:auto}.muted{color:var(--muted)}h1{font-size:25px;letter-spacing:-.5px;margin:0}h2{font-size:17px;margin:0 0 14px}p{margin:6px 0 0}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.between{justify-content:space-between}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:22px 0}.card{background:white;border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}.metric{font-size:28px;font-weight:850;letter-spacing:-1px;margin-top:8px}.metric-label{color:var(--muted);font-size:13px}.panel{border:1px solid var(--line);border-radius:14px;padding:20px;margin:18px 0}.btn{border:1px solid var(--line);background:white;color:var(--ink);border-radius:9px;padding:9px 13px;font-weight:700}.btn.primary{background:var(--blue);border-color:var(--blue);color:white}.btn.danger{color:var(--red)}.btn.small{padding:6px 9px;font-size:13px}.field{display:grid;gap:5px;margin:10px 0}.field label{font-size:13px;font-weight:750;color:#42516a}.field input,.field textarea,.field select{width:100%;border:1px solid #cdd7e4;border-radius:9px;padding:10px 11px;background:white;color:var(--ink);min-width:0}.field textarea{min-height:85px;resize:vertical}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.check-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}.check{display:flex;align-items:center;gap:8px;background:var(--soft);padding:10px;border-radius:8px}.check input{width:auto}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}td{overflow-wrap:anywhere}.pill{display:inline-block;padding:3px 8px;border-radius:999px;background:#edf2f8;color:#34445a;font-size:12px;font-weight:750}.pill.good{background:#e0f6ee;color:#07694f}.pill.warn{background:#fff1d6;color:#875500}.pill.bad{background:#ffeaed;color:#a21e30}.notice{padding:12px 14px;border-radius:10px;background:#eef4ff;color:#1e4388;margin:12px 0}.notice.error{background:#ffeaed;color:#982037}.notice.success{background:#e0f6ee;color:#07694f}.auth-wrap{min-height:100vh;display:grid;place-items:center;padding:20px;background:linear-gradient(135deg,#101f36,#1c3e65)}.auth-card{width:min(100%,470px);background:white;border-radius:18px;padding:28px;box-shadow:0 20px 70px #0003}.auth-card h1{margin:18px 0 4px}.auth-card .brand{color:var(--ink)}.auth-tabs{display:flex;gap:8px;margin:18px 0}.auth-tabs button{flex:1}.statusline{font-size:13px;color:var(--muted)}.empty{padding:24px;text-align:center;color:var(--muted)}.danger-zone{border-color:#f2c5cb}.mobile-only{display:none}
+@media(max-width:900px){.shell{grid-template-columns:1fr}.side{padding:12px 14px;gap:12px}.nav{display:flex;overflow:auto}.nav button{white-space:nowrap}.side-foot{display:none}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.top{padding:0 18px}.content{padding:18px}.form-grid{grid-template-columns:1fr}}
+@media(max-width:480px){.grid{grid-template-columns:1fr 1fr;gap:8px}.card{padding:13px}.metric{font-size:23px}.top{height:auto;min-height:66px;flex-wrap:wrap;padding:14px}.check-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="auth" class="auth-wrap">
+  <section class="auth-card">
+    <div class="brand"><span class="mark">+</span><span>BloodLink <span class="muted">/ Platform</span></span></div>
+    <h1>Secure administration</h1>
+    <p class="muted">Platform access is separate from healthcare and donor roles. Sign in with an authorised platform administrator account.</p>
+    <div id="authMsg" class="notice hidden" role="status"></div>
+    <div class="auth-tabs"><button class="btn primary" id="showLogin">Sign in</button><button class="btn" id="showSetup">First-time owner setup</button></div>
+    <form id="loginForm">
+      <div class="field"><label for="loginEmail">Email</label><input id="loginEmail" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="loginPassword">Password</label><input id="loginPassword" type="password" autocomplete="current-password" minlength="8" required></div>
+      <button class="btn primary" style="width:100%" type="submit">Sign in securely</button>
+      <button class="btn" style="width:100%;margin-top:8px" type="button" id="resetPassword">Send password reset email</button>
+    </form>
+    <form id="setupForm" class="hidden">
+      <div class="notice">First-time setup is restricted by a server-side email allowlist and can only succeed before a Super Admin exists. Use the designated owner email.</div>
+      <div class="field"><label for="setupEmail">Owner email</label><input id="setupEmail" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="setupPassword">Create password</label><input id="setupPassword" type="password" autocomplete="new-password" minlength="12" required><small class="muted">Use a unique password of at least 12 characters.</small></div>
+      <button class="btn primary" style="width:100%" type="submit">Create owner account</button>
+    </form>
+    <p class="statusline" style="margin-top:18px">Never share your password or verification codes. Admin actions are audited.</p>
+    <p><a href="./health.html">Go to BloodLink Health</a></p>
+  </section>
+</div>
+<div id="app" class="shell hidden">
+  <aside class="side">
+    <div class="brand"><span class="mark">+</span><span>BloodLink<br><small>Platform Console</small></span></div>
+    <div class="nav" id="nav">
+      <button data-page="overview" class="active">Overview</button>
+      <button data-page="tasks">Tasks</button>
+      <button data-page="managers" id="navManagers">Managers & permissions</button>
+      <button data-page="hospitals" id="navHospitals">Hospital review</button>
+      <button data-page="audit">Audit trail</button>
+    </div>
+    <div class="side-foot"><small id="whoami"></small><button class="btn" id="signout">Sign out</button><a style="color:#d8e1ee" href="./health.html">Open Health workspace ↗</a></div>
+  </aside>
+  <main class="main">
+    <header class="top"><div><h1 id="pageTitle">Platform overview</h1><div class="statusline" id="pageSubtitle">Security and operations at a glance</div></div><span class="pill" id="roleBadge">Checking access…</span></header>
+    <div class="content">
+      <div id="appMsg" class="notice hidden" role="status"></div>
+      <section id="page-overview">
+        <div class="grid">
+          <div class="card"><div class="metric-label">Registered accounts</div><div class="metric" id="mUsers">—</div></div>
+          <div class="card"><div class="metric-label">Hospitals awaiting review</div><div class="metric" id="mPending">—</div></div>
+          <div class="card"><div class="metric-label">Active hospitals</div><div class="metric" id="mActive">—</div></div>
+          <div class="card"><div class="metric-label">Open platform tasks</div><div class="metric" id="mTasks">—</div></div>
+        </div>
+        <div class="panel"><h2>Access principles</h2><p class="muted">The database enforces platform permissions. Hiding a navigation item is not a security control. Manager permissions are evaluated on every protected database operation.</p><div class="row" style="margin-top:14px"><span class="pill good">Server-side authorisation</span><span class="pill">Role separation</span><span class="pill">Audited actions</span></div></div>
+        <div class="panel"><div class="row between"><div><h2>Recent platform activity</h2><p class="muted">Latest administrative actions</p></div><button class="btn" id="refreshAudit">Refresh</button></div><div id="overviewAudit" class="table-wrap"><div class="empty">Loading…</div></div></div>
+      </section>
+      <section id="page-tasks" class="hidden">
+        <div class="panel"><h2>Create task</h2><form id="taskForm"><div class="form-grid"><div class="field"><label for="taskTitle">Title</label><input id="taskTitle" required minlength="3" maxlength="160"></div><div class="field"><label for="taskAssignee">Assign to</label><select id="taskAssignee"><option value="">Unassigned</option></select></div></div><div class="field"><label for="taskDescription">Description</label><textarea id="taskDescription" maxlength="4000"></textarea></div><div class="form-grid"><div class="field"><label for="taskDue">Due date (optional)</label><input id="taskDue" type="datetime-local"></div><div class="field" style="align-self:end"><button class="btn primary" type="submit">Create task</button></div></div></form></div>
+        <div class="panel"><div class="row between"><h2>Task board</h2><button class="btn" id="refreshTasks">Refresh</button></div><div id="tasksTable" class="table-wrap"><div class="empty">Loading…</div></div></div>
+      </section>
+      <section id="page-managers" class="hidden">
+        <div class="panel"><h2>Add or update manager</h2><p class="muted">The account must already exist. Permissions are explicit; a Manager cannot grant themselves additional access.</p><form id="managerForm"><div class="field"><label for="managerEmail">Registered account email</label><input id="managerEmail" type="email" required></div><div class="check-grid"><label class="check"><input type="checkbox" id="permTasksView" checked> View permitted tasks</label><label class="check"><input type="checkbox" id="permTasksManage"> Create/manage tasks</label><label class="check"><input type="checkbox" id="permHospitals"> Review hospitals</label></div><button class="btn primary" type="submit">Save manager permissions</button></form></div>
+        <div class="panel"><h2>Current managers</h2><div id="managersTable" class="table-wrap"><div class="empty">Loading…</div></div></div>
+      </section>
+      <section id="page-hospitals" class="hidden">
+        <div class="panel"><div class="row between"><h2>Hospital applications</h2><button class="btn" id="refreshHospitals">Refresh</button></div><p class="muted">Approval changes are recorded in the platform audit trail.</p><div id="hospitalsTable" class="table-wrap"><div class="empty">Loading…</div></div></div>
+      </section>
+      <section id="page-audit" class="hidden"><div class="panel"><div class="row between"><h2>Administrative audit trail</h2><button class="btn" id="refreshFullAudit">Refresh</button></div><div id="auditTable" class="table-wrap"><div class="empty">Loading…</div></div></div></section>
+      <footer class="statusline" style="padding:20px 0">BloodLink Platform Console · Use only for authorised platform operations.</footer>
+    </div>
+  </main>
+</div>
+<script type="module">
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+const SUPABASE_URL='https://ibhuapplvzaquftpaygz.supabase.co';
+const SUPABASE_KEY='sb_publishable_oLH40soAxtYbrmqFEptTkA_7gRZAVpW';
+const OWNER_EMAIL='ahmarmanzoor321@gmail.com';
+const db=createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+const $=id=>document.getElementById(id);
+let user=null, overview=null, managers=[], tasks=[], hospitals=[], audit=[], page='overview';
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const date=v=>v?new Date(v).toLocaleString():'—';
+function message(id,text,error=false){const el=$(id);el.textContent=text;el.classList.remove('hidden','error','success');el.classList.add(error?'error':'success');}
+function clearMessage(id){$(id).classList.add('hidden');}
+function fail(err,id='appMsg'){message(id,err?.message||String(err)||'An unexpected error occurred.',true);}
+async function rpc(name,args={}){const {data,error}=await db.rpc(name,args);if(error)throw error;return data;}
+function showAuth(){ $('auth').classList.remove('hidden');$('app').classList.add('hidden'); }
+function showApp(){ $('auth').classList.add('hidden');$('app').classList.remove('hidden'); }
+function setAuthMode(setup){$('loginForm').classList.toggle('hidden',setup);$('setupForm').classList.toggle('hidden',!setup);$('showLogin').classList.toggle('primary',!setup);$('showSetup').classList.toggle('primary',setup);clearMessage('authMsg');}
+async function startOwnerSetup(email,password){
+ if(email.trim().toLowerCase()!==OWNER_EMAIL)throw new Error('Use the designated owner email for initial setup.');
+ const {data,error}=await db.auth.signUp({email:email.trim().toLowerCase(),password});
+ if(error)throw error;
+ if(!data.session){message('authMsg','Account registration started. Check the owner email for the confirmation link, then return here and sign in to finish initial setup.');return;}
+ user=data.user;
+ const result=await rpc('platform_admin_bootstrap');
+ if(!result?.ok)throw new Error('Initial Super Admin setup did not complete.');
+ await loadConsole();
+}
+async function signIn(email,password){
+ const {data,error}=await db.auth.signInWithPassword({email:email.trim(),password});
+ if(error)throw error;
+ user=data.user;
+ try{await rpc('platform_admin_bootstrap')}catch(e){/* Existing manager/admin accounts continue to the role check below. */}
+ await loadConsole();
+}
+async function loadConsole(){
+ const {data:{session},error}=await db.auth.getSession();if(error)throw error;
+ user=session?.user||user;if(!user){showAuth();return;}
+ try{
+  overview=await rpc('platform_admin_overview');
+  if(!overview?.role)throw new Error('Platform administrator access required.');
+ }catch(e){await db.auth.signOut();user=null;showAuth();throw new Error('This account has no platform-administration role. Ask the designated Super Admin for access.');}
+ showApp();$('whoami').textContent=user.email||'Signed in';$('roleBadge').textContent=overview.role==='super_admin'?'SUPER ADMIN':'PLATFORM MANAGER';
+ $('navManagers').classList.toggle('hidden',overview.role!=='super_admin');
+ $('navHospitals').classList.toggle('hidden',!overview.permissions?.['hospitals.review']&&overview.role!=='super_admin');
+ $('mUsers').textContent=overview.users??'—';$('mPending').textContent=overview.hospitals_pending??'—';$('mActive').textContent=overview.hospitals_active??'—';$('mTasks').textContent=overview.open_tasks??'—';
+ $('taskForm').classList.toggle('hidden',!overview.permissions?.['tasks.manage']&&overview.role!=='super_admin');
+ $('managerForm').classList.toggle('hidden',overview.role!=='super_admin');
+ await renderPage(page);
+}
+async function renderPage(which){
+ page=which;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===which));
+ ['overview','tasks','managers','hospitals','audit'].forEach(p=>$('page-'+p).classList.toggle('hidden',p!==which));
+ const titles={overview:['Platform overview','Security and operations at a glance'],tasks:['Task management','Assign work and track operational progress'],managers:['Managers & permissions','Grant only the access each manager needs'],hospitals:['Hospital review','Review registration and verification status'],audit:['Audit trail','Review recorded administrative actions']};
+ $('pageTitle').textContent=titles[which][0];$('pageSubtitle').textContent=titles[which][1];
+ clearMessage('appMsg');
+ if(which==='overview'){await loadAudit(true)}
+ if(which==='tasks'){await loadTasks();if(overview.role==='super_admin')await loadManagers(true)}
+ if(which==='managers'&&overview.role==='super_admin')await loadManagers();
+ if(which==='hospitals')await loadHospitals();
+ if(which==='audit')await loadAudit(false);
+}
+function table(headers,rows){if(!rows.length)return '<div class="empty">Nothing to show yet.</div>';return '<table><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>'}
+async function loadManagers(silent=false){
+ try{managers=await rpc('platform_admin_list_managers')||[];const options=['<option value="">Unassigned</option>',...managers.map(m=>'<option value="'+esc(m.user_id)+'">'+esc(m.email)+'</option>')];$('taskAssignee').innerHTML=options.join('');
+ $('managersTable').innerHTML=table(['Manager','Permissions','Added','Actions'],managers.map(m=>'<tr><td>'+esc(m.email)+'</td><td>'+esc(Object.entries(m.permissions||{}).filter(([,v])=>v).map(([k])=>k).join(', ')||'No permissions')+'</td><td>'+esc(date(m.created_at))+'</td><td><button class="btn small danger" data-remove-manager="'+esc(m.user_id)+'">Remove role</button></td></tr>'));
+ }catch(e){if(!silent)fail(e)}
+}
+async function loadTasks(){
+ try{tasks=await rpc('platform_admin_list_tasks')||[];$('tasksTable').innerHTML=table(['Task','Assignee','Due','Status','Update'],tasks.map(t=>'<tr><td><strong>'+esc(t.title)+'</strong><div class="muted">'+esc(t.description)+'</div></td><td>'+esc(t.assignee_email||'Unassigned')+'</td><td>'+esc(date(t.due_at))+'</td><td><span class="pill '+(t.status==='completed'?'good':t.status==='blocked'?'bad':'')+'">'+esc(t.status.replace('_',' '))+'</span></td><td><select data-task-status="'+esc(t.id)+'" aria-label="Update task status"><option '+(t.status==='open'?'selected':'')+' value="open">Open</option><option '+(t.status==='in_progress'?'selected':'')+' value="in_progress">In progress</option><option '+(t.status==='blocked'?'selected':'')+' value="blocked">Blocked</option><option '+(t.status==='completed'?'selected':'')+' value="completed">Completed</option><option '+(t.status==='cancelled'?'selected':'')+' value="cancelled">Cancelled</option></select></td></tr>')));
+ }catch(e){fail(e)}
+}
+async function loadHospitals(){
+ try{hospitals=await rpc('platform_admin_list_hospitals')||[];$('hospitalsTable').innerHTML=table(['Hospital','Location','Contact','Status','Review'],hospitals.map(h=>'<tr><td><strong>'+esc(h.name)+'</strong><div class="muted">'+esc(h.id)+'</div></td><td>'+esc(h.address)+'<br>'+esc(h.area)+' '+esc(h.postcode)+'</td><td>'+esc(h.email||'—')+'</td><td><span class="pill '+(h.status==='active'?'good':h.status==='pending_review'?'warn':'bad')+'">'+esc(h.status.replace('_',' '))+'</span></td><td><div class="field"><select data-hospital-status="'+esc(h.id)+'"><option value="active">Approve / activate</option><option value="rejected">Reject</option><option value="suspended">Suspend</option></select><input data-hospital-note="'+esc(h.id)+'" placeholder="Review note (optional)" maxlength="4000"><button class="btn small primary" data-review-hospital="'+esc(h.id)+'">Save review</button></div></td></tr>')));
+ }catch(e){fail(e)}
+}
+async function loadAudit(compact){
+ try{audit=await rpc('platform_admin_recent_audit')||[];const rows=audit.slice(0,compact?8:100).map(a=>'<tr><td>'+esc(date(a.created_at))+'</td><td>'+esc(a.actor_email||'System / deleted account')+'</td><td>'+esc(a.action)+'</td><td>'+esc(a.target_id||'—')+'</td><td><code>'+esc(JSON.stringify(a.details||{}))+'</code></td></tr>');const html=table(['Time','Actor','Action','Target','Details'],rows);$('overviewAudit').innerHTML=html;$('auditTable').innerHTML=html;
+ }catch(e){if(!compact)fail(e)}
+}
+$('showLogin').onclick=()=>setAuthMode(false);$('showSetup').onclick=()=>setAuthMode(true);
+$('loginForm').onsubmit=async e=>{e.preventDefault();clearMessage('authMsg');try{await signIn($('loginEmail').value,$('loginPassword').value)}catch(err){fail(err,'authMsg')}};
+$('setupForm').onsubmit=async e=>{e.preventDefault();clearMessage('authMsg');try{await startOwnerSetup($('setupEmail').value,$('setupPassword').value)}catch(err){fail(err,'authMsg')}};
+$('resetPassword').onclick=async()=>{const email=$('loginEmail').value.trim();if(!email){message('authMsg','Enter your email first, then request a reset. ',true);return;}try{const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error)throw error;message('authMsg','If the account exists, a password-reset email has been sent.');}catch(e){fail(e,'authMsg')}};
+$('signout').onclick=async()=>{await db.auth.signOut();user=null;showAuth();setAuthMode(false)};
+$('nav').onclick=async e=>{const b=e.target.closest('[data-page]');if(!b)return;try{await renderPage(b.dataset.page)}catch(err){fail(err)}};
+$('managerForm').onsubmit=async e=>{e.preventDefault();try{const permissions={'tasks.view':$('permTasksView').checked,'tasks.manage':$('permTasksManage').checked,'hospitals.review':$('permHospitals').checked};await rpc('platform_admin_upsert_manager',{p_email:$('managerEmail').value.trim(),p_permissions:permissions});message('appMsg','Manager permissions saved and audited.');$('managerEmail').value='';await loadManagers();overview=await rpc('platform_admin_overview')}catch(err){fail(err)}};
+$('taskForm').onsubmit=async e=>{e.preventDefault();try{const due=$('taskDue').value?new Date($('taskDue').value).toISOString():null;await rpc('platform_admin_create_task',{p_title:$('taskTitle').value.trim(),p_description:$('taskDescription').value.trim(),p_assigned_to:$('taskAssignee').value||null,p_due_at:due});$('taskForm').reset();message('appMsg','Task created.');await loadTasks();overview=await rpc('platform_admin_overview');$('mTasks').textContent=overview.open_tasks}catch(err){fail(err)}};
+$('tasksTable').onchange=async e=>{const s=e.target.closest('[data-task-status]');if(!s)return;try{await rpc('platform_admin_update_task',{p_task_id:s.dataset.taskStatus,p_status:s.value});message('appMsg','Task status updated.');await loadTasks()}catch(err){fail(err);await loadTasks()}};
+$('managersTable').onclick=async e=>{const b=e.target.closest('[data-remove-manager]');if(!b)return;if(!confirm('Remove this manager role? This cannot be undone.'))return;try{await rpc('platform_admin_remove_manager',{p_user_id:b.dataset.removeManager});message('appMsg','Manager role removed.');await loadManagers();overview=await rpc('platform_admin_overview')}catch(err){fail(err)}};
+$('hospitalsTable').onclick=async e=>{const b=e.target.closest('[data-review-hospital]');if(!b)return;const id=b.dataset.reviewHospital;try{const status=$('hospitalsTable').querySelector('[data-hospital-status="'+id+'"]').value;const notes=$('hospitalsTable').querySelector('[data-hospital-note="'+id+'"]').value;await rpc('platform_admin_review_hospital',{p_hospital_id:id,p_status:status,p_notes:notes});message('appMsg','Hospital review saved and audited.');await loadHospitals();overview=await rpc('platform_admin_overview')}catch(err){fail(err)}};
+$('refreshTasks').onclick=loadTasks;$('refreshManagers')?.addEventListener('click',loadManagers);$('refreshHospitals').onclick=loadHospitals;$('refreshAudit').onclick=()=>loadAudit(true);$('refreshFullAudit').onclick=()=>loadAudit(false);
+db.auth.onAuthStateChange((_event,session)=>{user=session?.user||null;setTimeout(()=>{if(user)loadConsole().catch(e=>fail(e));else showAuth()},0)});
+try{const {data,error}=await db.auth.getSession();if(error)throw error;if(data.session){user=data.session.user;await loadConsole()}else showAuth()}catch(e){showAuth();fail(e,'authMsg')}
+</script>
+</body>
+</html>
