@@ -1,50 +1,177 @@
-import React, { useMemo, useState } from 'react';
-import { SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, SafeAreaView, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
+import type { User } from '@supabase/supabase-js';
+import {
+  BloodGroup, BloodRequest, DonorProfile, createBloodRequest, findAvailableDonors,
+  getCurrentUser, getMyBloodRequests, getMyProfile, registerWithEmail, saveDonorProfile,
+  signInWithEmail, signOut,
+} from './src/lib/api';
 
 type Tab = 'Home' | 'Find donors' | 'Requests' | 'Profile';
-type Donor = { name: string; group: string; area: string; available: boolean };
-
-const demoDonors: Donor[] = [
-  { name: 'Aisha K.', group: 'O−', area: 'Ilford', available: true },
-  { name: 'Daniel R.', group: 'A+', area: 'Barking', available: true },
-  { name: 'Sam M.', group: 'B+', area: 'Redbridge', available: false },
-  { name: 'Priya S.', group: 'O+', area: 'Newham', available: true },
-];
-
-const bloodGroups = ['A+', 'A−', 'B+', 'B−', 'AB+', 'AB−', 'O+', 'O−'];
+const bloodGroups: BloodGroup[] = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('Home');
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authMode, setAuthMode] = useState<'signIn' | 'register'>('register');
   const [query, setQuery] = useState('');
-  const [group, setGroup] = useState('All');
-  const [requestGroup, setRequestGroup] = useState('O−');
+  const [group, setGroup] = useState<BloodGroup | 'All'>('All');
+  const [donors, setDonors] = useState<DonorProfile[]>([]);
+  const [requests, setRequests] = useState<BloodRequest[]>([]);
+  const [profileName, setProfileName] = useState('');
+  const [profileGroup, setProfileGroup] = useState<BloodGroup | ''>('');
+  const [profileArea, setProfileArea] = useState('');
+  const [available, setAvailable] = useState(false);
+  const [contactOptIn, setContactOptIn] = useState(false);
+  const [requestGroup, setRequestGroup] = useState<BloodGroup>('O-');
   const [requestArea, setRequestArea] = useState('');
   const [requestHospital, setRequestHospital] = useState('');
-  const [requestSubmitted, setRequestSubmitted] = useState(false);
-  const [profileGroup, setProfileGroup] = useState('O+');
-  const [profileArea, setProfileArea] = useState('Ilford');
-  const [available, setAvailable] = useState(true);
+  const [requestDetails, setRequestDetails] = useState('');
 
-  const filteredDonors = useMemo(() => demoDonors.filter((donor) => {
-    const search = query.trim().toLowerCase();
-    return (group === 'All' || donor.group === group)
-      && (!search || donor.area.toLowerCase().includes(search) || donor.group.toLowerCase().includes(search))
-      && donor.available;
-  }), [query, group]);
+  const notify = (text: string, isError = false) => {
+    setMessage(isError ? '' : text);
+    setErrorMessage(isError ? text : '');
+  };
+
+  const loadProfile = useCallback(async () => {
+    const profile = await getMyProfile();
+    if (profile) {
+      setProfileName(profile.display_name);
+      setProfileGroup(profile.blood_group ?? '');
+      setProfileArea(profile.area);
+      setAvailable(profile.is_available);
+      setContactOptIn(profile.contact_opt_in);
+    }
+  }, []);
+
+  const loadDonors = useCallback(async () => {
+    if (!user) { setDonors([]); return; }
+    try {
+      setDonors(await findAvailableDonors({
+        ...(group !== 'All' ? { blood_group: group } : {}),
+        area: query,
+      }));
+    } catch (e) { notify(e instanceof Error ? e.message : 'Could not load donors.', true); }
+  }, [user, group, query]);
+
+  const loadRequests = useCallback(async () => {
+    if (!user) { setRequests([]); return; }
+    try { setRequests(await getMyBloodRequests()); }
+    catch (e) { notify(e instanceof Error ? e.message : 'Could not load requests.', true); }
+  }, [user]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const current = await getCurrentUser();
+        if (!active) return;
+        setUser(current);
+        if (current) {
+          try {
+            const profile = await getMyProfile();
+            if (profile && active) {
+              setProfileName(profile.display_name);
+              setProfileGroup(profile.blood_group ?? '');
+              setProfileArea(profile.area);
+              setAvailable(profile.is_available);
+              setContactOptIn(profile.contact_opt_in);
+            }
+          } catch (e) { if (active) notify(e instanceof Error ? e.message : 'Could not load your profile.', true); }
+        }
+      } catch (e) {
+        if (active) notify(e instanceof Error ? e.message : 'Could not connect to the backend.', true);
+      } finally { if (active) setLoading(false); }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => { if (user && tab === 'Find donors') void loadDonors(); }, [user, tab, loadDonors]);
+  useEffect(() => { if (user && tab === 'Requests') void loadRequests(); }, [user, tab, loadRequests]);
+
+  const runAction = async (action: () => Promise<void>) => {
+    setBusy(true); notify('');
+    try { await action(); }
+    catch (e) { notify(e instanceof Error ? e.message : 'Something went wrong. Please try again.', true); }
+    finally { setBusy(false); }
+  };
+
+  const handleAuth = () => runAction(async () => {
+    if (!email.trim() || !password) throw new Error('Enter your email and password.');
+    if (password.length < 6) throw new Error('Use a password with at least 6 characters.');
+    if (authMode === 'register') {
+      const result = await registerWithEmail(email, password);
+      if (result.user && !result.session) {
+        notify('Account created. Check your email to confirm your address, then sign in.');
+        setAuthMode('signIn');
+        return;
+      }
+      setUser(result.user);
+      notify('Your account is ready. Complete your donor profile when you are comfortable.');
+    } else {
+      const result = await signInWithEmail(email, password);
+      setUser(result.user);
+      notify('Signed in successfully.');
+    }
+  });
+
+  const handleSaveProfile = () => runAction(async () => {
+    if (!profileName.trim() || !profileArea.trim()) throw new Error('Enter your display name and general area.');
+    const saved = await saveDonorProfile({
+      display_name: profileName.trim(),
+      blood_group: profileGroup || null,
+      area: profileArea.trim(),
+      is_available: available,
+      contact_opt_in: contactOptIn,
+    });
+    setProfileName(saved.display_name);
+    notify('Your profile has been saved securely.');
+  });
+
+  const handleCreateRequest = () => runAction(async () => {
+    if (!requestArea.trim()) throw new Error('Enter the area or postcode for this request.');
+    await createBloodRequest({
+      blood_group: requestGroup,
+      area: requestArea.trim(),
+      hospital_name: requestHospital.trim() || undefined,
+      details: requestDetails.trim() || undefined,
+    });
+    setRequestArea(''); setRequestHospital(''); setRequestDetails('');
+    await loadRequests();
+    notify('Request submitted for review. It is not an emergency service.');
+  });
 
   const Header = ({ eyebrow, title, subtitle }: { eyebrow: string; title: string; subtitle: string }) => (
-    <View style={styles.header}>
-      <Text style={styles.eyebrow}>{eyebrow.toUpperCase()}</Text>
-      <Text style={styles.title}>{title}</Text>
-      <Text style={styles.subtitle}>{subtitle}</Text>
-    </View>
+    <View style={styles.header}><Text style={styles.eyebrow}>{eyebrow.toUpperCase()}</Text><Text style={styles.title}>{title}</Text><Text style={styles.subtitle}>{subtitle}</Text></View>
   );
-
   const PrimaryButton = ({ label, onPress }: { label: string; onPress: () => void }) => (
-    <TouchableOpacity accessibilityRole="button" style={styles.primaryButton} onPress={onPress}>
-      <Text style={styles.primaryButtonText}>{label}</Text>
+    <TouchableOpacity accessibilityRole="button" disabled={busy} style={[styles.primaryButton, busy && styles.disabled]} onPress={onPress}>
+      {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryButtonText}>{label}</Text>}
     </TouchableOpacity>
+  );
+  const Notice = ({ title, children }: { title: string; children: string }) => (
+    <View style={styles.notice}><Text style={styles.noticeTitle}>{title}</Text><Text style={styles.noticeText}>{children}</Text></View>
+  );
+  const AuthCard = () => (
+    <View style={styles.formCard}>
+      <Text style={styles.cardTitle}>{authMode === 'register' ? 'Create your account' : 'Welcome back'}</Text>
+      <Text style={styles.muted}>Your account protects your profile and blood requests.</Text>
+      <Text style={styles.fieldLabel}>Email address</Text>
+      <TextInput style={styles.input} autoCapitalize="none" keyboardType="email-address" autoComplete="email" value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor="#8B939F" />
+      <Text style={styles.fieldLabel}>Password</Text>
+      <TextInput style={styles.input} secureTextEntry autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} value={password} onChangeText={setPassword} placeholder="At least 6 characters" placeholderTextColor="#8B939F" />
+      <PrimaryButton label={authMode === 'register' ? 'Create account' : 'Sign in'} onPress={handleAuth} />
+      <TouchableOpacity style={styles.textButton} onPress={() => { setAuthMode(authMode === 'register' ? 'signIn' : 'register'); notify(''); }}>
+        <Text style={styles.textButtonText}>{authMode === 'register' ? 'Already registered? Sign in' : 'New to BloodLink? Create an account'}</Text>
+      </TouchableOpacity>
+    </View>
   );
 
   const renderHome = () => (
@@ -52,107 +179,93 @@ export default function App() {
       <View style={styles.hero}>
         <View style={styles.logoMark}><Text style={styles.logoMarkText}>B</Text></View>
         <Text style={styles.heroKicker}>GIVE BLOOD. HELP SOMEONE.</Text>
-        <Text style={styles.heroTitle}>One community.{ '\n' }Many lives.</Text>
-        <Text style={styles.heroText}>Connect with blood donors and people coordinating a blood request near you.</Text>
-        <PrimaryButton label="Find blood donors" onPress={() => setTab('Find donors')} />
+        <Text style={styles.heroTitle}>One community.{'\n'}Many lives.</Text>
+        <Text style={styles.heroText}>Connect with donors and people coordinating a blood request in your area.</Text>
+        <PrimaryButton label={user ? 'Find blood donors' : 'Get started'} onPress={() => setTab(user ? 'Find donors' : 'Profile')} />
       </View>
-      <View style={styles.notice}>
-        <Text style={styles.noticeTitle}>Need blood urgently?</Text>
-        <Text style={styles.noticeText}>Contact the hospital team or call 999 in a life-threatening emergency. BloodLink is not an emergency service.</Text>
-      </View>
+      <Notice title="Need blood urgently?">Contact your hospital team or call 999 in a life-threatening emergency. BloodLink is not an emergency service.</Notice>
       <Text style={styles.sectionTitle}>What would you like to do?</Text>
       <View style={styles.actionGrid}>
-        <TouchableOpacity style={styles.actionCard} onPress={() => setTab('Find donors')}>
-          <Text style={styles.actionIcon}>＋</Text><Text style={styles.actionTitle}>Find donors</Text><Text style={styles.actionText}>Search by blood group and area.</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.actionCard} onPress={() => { setRequestSubmitted(false); setTab('Requests'); }}>
-          <Text style={styles.actionIcon}>♡</Text><Text style={styles.actionTitle}>Request blood</Text><Text style={styles.actionText}>Share a request for review.</Text>
-        </TouchableOpacity>
+        <TouchableOpacity style={styles.actionCard} onPress={() => setTab(user ? 'Find donors' : 'Profile')}><Text style={styles.actionIcon}>＋</Text><Text style={styles.actionTitle}>Find donors</Text><Text style={styles.actionText}>Search opted-in donors by blood group and area.</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.actionCard} onPress={() => setTab(user ? 'Requests' : 'Profile')}><Text style={styles.actionIcon}>♡</Text><Text style={styles.actionTitle}>Request blood</Text><Text style={styles.actionText}>Submit a request for review.</Text></TouchableOpacity>
       </View>
-      <Text style={styles.sectionTitle}>How BloodLink works</Text>
-      <View style={styles.stepRow}><Text style={styles.stepNumber}>01</Text><View style={styles.stepCopy}><Text style={styles.cardTitle}>Create a profile</Text><Text style={styles.muted}>Choose your blood group and general area.</Text></View></View>
-      <View style={styles.stepRow}><Text style={styles.stepNumber}>02</Text><View style={styles.stepCopy}><Text style={styles.cardTitle}>Connect responsibly</Text><Text style={styles.muted}>Share only the information you choose to share.</Text></View></View>
+      <Notice title="Use BloodLink responsibly">Donor availability does not guarantee eligibility or compatibility. Always follow NHS Blood and Transplant and hospital guidance.</Notice>
     </>
   );
 
   const renderFindDonors = () => (
     <>
-      <Header eyebrow="Community directory" title="Find donors" subtitle="Search available donors by blood group or nearby area." />
-      <TextInput style={styles.input} placeholder="Search area (e.g. Ilford)" placeholderTextColor="#8B939F" value={query} onChangeText={setQuery} />
-      <Text style={styles.fieldLabel}>Blood group</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-        {['All', ...bloodGroups].map((item) => <TouchableOpacity key={item} onPress={() => setGroup(item)} style={[styles.chip, group === item && styles.chipSelected]}><Text style={[styles.chipText, group === item && styles.chipTextSelected]}>{item}</Text></TouchableOpacity>)}
-      </ScrollView>
-      <View style={styles.privacyNote}><Text style={styles.privacyNoteText}>Demo directory only. These sample profiles are fictional and are not real donors.</Text></View>
-      {filteredDonors.length ? filteredDonors.map((donor) => (
-        <View key={donor.name} style={styles.donorCard}>
-          <View style={styles.bloodBadge}><Text style={styles.bloodBadgeText}>{donor.group}</Text></View>
-          <View style={styles.donorInfo}><Text style={styles.cardTitle}>{donor.name}</Text><Text style={styles.muted}>{donor.area} area</Text><Text style={styles.availableText}>Available to be contacted</Text></View>
-          <TouchableOpacity accessibilityRole="button" style={styles.outlineButton} onPress={() => setTab('Requests')}><Text style={styles.outlineButtonText}>Request</Text></TouchableOpacity>
-        </View>
-      )) : <View style={styles.emptyState}><Text style={styles.cardTitle}>No matching demo profiles</Text><Text style={styles.muted}>Try another blood group or area.</Text></View>}
+      <Header eyebrow="Community directory" title="Find donors" subtitle="Search profiles shared by registered donors who have opted in to appear in the directory." />
+      {!user ? <AuthCard /> : <>
+        <TextInput style={styles.input} placeholder="Search area (e.g. Ilford)" placeholderTextColor="#8B939F" value={query} onChangeText={setQuery} />
+        <Text style={styles.fieldLabel}>Blood group</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+          {(['All', ...bloodGroups] as const).map((item) => <TouchableOpacity key={item} onPress={() => setGroup(item)} style={[styles.chip, group === item && styles.chipSelected]}><Text style={[styles.chipText, group === item && styles.chipTextSelected]}>{item}</Text></TouchableOpacity>)}
+        </ScrollView>
+        <TouchableOpacity style={styles.refreshButton} onPress={() => void loadDonors()}><Text style={styles.textButtonText}>Refresh donor results</Text></TouchableOpacity>
+        {donors.length ? donors.map((donor) => <View key={donor.id} style={styles.donorCard}><View style={styles.bloodBadge}><Text style={styles.bloodBadgeText}>{donor.blood_group ?? '?'}</Text></View><View style={styles.donorInfo}><Text style={styles.cardTitle}>{donor.display_name}</Text><Text style={styles.muted}>{donor.area} area</Text><Text style={styles.availableText}>Opted in · available</Text></View></View>)
+          : <View style={styles.emptyState}><Text style={styles.cardTitle}>No matching donors yet</Text><Text style={styles.muted}>Only registered, available donors who opted in appear here. Try another area or blood group.</Text></View>}
+        <Notice title="Privacy">Personal phone numbers are not exposed in the donor directory. Contact donors only through a future verified contact workflow.</Notice>
+      </>}
     </>
   );
 
   const renderRequests = () => (
     <>
-      <Header eyebrow="Help coordinate care" title="Blood request" subtitle="Enter basic details to prepare a request. Real requests will need verification before they are published." />
-      {requestSubmitted ? (
-        <View style={styles.successCard}><Text style={styles.successTitle}>Request saved on this device</Text><Text style={styles.muted}>This is a prototype confirmation only. Nothing has been sent to donors or a server.</Text><PrimaryButton label="Create another request" onPress={() => setRequestSubmitted(false)} /></View>
-      ) : (
+      <Header eyebrow="Help coordinate care" title="Blood requests" subtitle="Submit a request for review and see your previous submissions." />
+      {!user ? <AuthCard /> : <>
         <View style={styles.formCard}>
           <Text style={styles.fieldLabel}>Blood group needed</Text>
           <View style={styles.bloodGrid}>{bloodGroups.map((item) => <TouchableOpacity key={item} onPress={() => setRequestGroup(item)} style={[styles.bloodOption, requestGroup === item && styles.bloodOptionSelected]}><Text style={[styles.bloodOptionText, requestGroup === item && styles.bloodOptionTextSelected]}>{item}</Text></TouchableOpacity>)}</View>
-          <Text style={styles.fieldLabel}>Area or postcode</Text>
-          <TextInput style={styles.input} placeholder="e.g. Ilford IG1" placeholderTextColor="#8B939F" value={requestArea} onChangeText={setRequestArea} />
-          <Text style={styles.fieldLabel}>Hospital or donation centre (optional)</Text>
-          <TextInput style={styles.input} placeholder="Hospital name" placeholderTextColor="#8B939F" value={requestHospital} onChangeText={setRequestHospital} />
-          <Text style={styles.formHint}>Do not enter patient names, NHS numbers, or other sensitive medical information here.</Text>
-          <PrimaryButton label="Prepare request" onPress={() => setRequestSubmitted(true)} />
+          <Text style={styles.fieldLabel}>Area or postcode</Text><TextInput style={styles.input} placeholder="e.g. Ilford IG1" placeholderTextColor="#8B939F" value={requestArea} onChangeText={setRequestArea} />
+          <Text style={styles.fieldLabel}>Hospital (optional)</Text><TextInput style={styles.input} placeholder="Hospital or donation centre" placeholderTextColor="#8B939F" value={requestHospital} onChangeText={setRequestHospital} />
+          <Text style={styles.fieldLabel}>Additional details (optional)</Text><TextInput style={[styles.input, styles.multiline]} multiline value={requestDetails} onChangeText={setRequestDetails} placeholder="Do not include patient names, NHS numbers or sensitive medical information." placeholderTextColor="#8B939F" />
+          <PrimaryButton label="Submit for review" onPress={handleCreateRequest} />
         </View>
-      )}
-      <View style={styles.notice}><Text style={styles.noticeTitle}>Verification is essential</Text><Text style={styles.noticeText}>Before public launch, requests must be checked and privacy controls must be in place. Donors should follow NHS and hospital guidance.</Text></View>
+        <Text style={styles.sectionTitle}>Your requests</Text>
+        {requests.length ? requests.map((item) => <View key={item.id} style={styles.requestCard}><View style={styles.requestHeading}><Text style={styles.cardTitle}>{item.blood_group} · {item.area}</Text><Text style={styles.status}>{item.status.replace('_', ' ')}</Text></View>{!!item.hospital_name && <Text style={styles.muted}>{item.hospital_name}</Text>}<Text style={styles.muted}>{new Date(item.created_at).toLocaleDateString()}</Text></View>)
+          : <View style={styles.emptyState}><Text style={styles.cardTitle}>No requests submitted</Text><Text style={styles.muted}>Requests you submit will appear here.</Text></View>}
+        <Notice title="Urgent needs">This app cannot source blood in emergencies. Contact the hospital team or call 999 for a life-threatening emergency.</Notice>
+      </>}
     </>
   );
 
   const renderProfile = () => (
     <>
-      <Header eyebrow="Your account" title="Donor profile" subtitle="Set your preferred blood group, general area and availability." />
-      <View style={styles.formCard}>
-        <Text style={styles.fieldLabel}>Blood group</Text>
-        <View style={styles.bloodGrid}>{bloodGroups.map((item) => <TouchableOpacity key={item} onPress={() => setProfileGroup(item)} style={[styles.bloodOption, profileGroup === item && styles.bloodOptionSelected]}><Text style={[styles.bloodOptionText, profileGroup === item && styles.bloodOptionTextSelected]}>{item}</Text></TouchableOpacity>)}</View>
-        <Text style={styles.fieldLabel}>General area</Text>
-        <TextInput style={styles.input} value={profileArea} onChangeText={setProfileArea} placeholder="Your area" placeholderTextColor="#8B939F" />
-        <View style={styles.availabilityRow}><View style={{ flex: 1 }}><Text style={styles.cardTitle}>Available to donate</Text><Text style={styles.muted}>You can change this at any time.</Text></View><TouchableOpacity onPress={() => setAvailable(!available)} style={[styles.toggle, available && styles.toggleOn]}><View style={[styles.toggleKnob, available && styles.toggleKnobOn]} /></TouchableOpacity></View>
-        <View style={styles.privacyNote}><Text style={styles.privacyNoteText}>Profile changes are currently local demo state only. Account creation and secure saving will be connected with the backend.</Text></View>
-      </View>
-      <View style={styles.notice}><Text style={styles.noticeTitle}>Donor eligibility</Text><Text style={styles.noticeText}>Registering here does not confirm eligibility to donate. Please use NHS Blood and Transplant guidance and follow clinical advice.</Text></View>
+      <Header eyebrow="Your account" title="Donor profile" subtitle="Manage your account and decide whether your donor profile appears in the directory." />
+      {!user ? <AuthCard /> : <>
+        <View style={styles.accountRow}><View style={styles.avatar}><Text style={styles.avatarText}>{(user.email?.[0] ?? 'U').toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.cardTitle}>{user.email}</Text><Text style={styles.muted}>Signed in</Text></View><TouchableOpacity onPress={() => void runAction(async () => { await signOut(); setUser(null); setDonors([]); setRequests([]); notify('You have signed out.'); })}><Text style={styles.textButtonText}>Sign out</Text></TouchableOpacity></View>
+        <View style={styles.formCard}>
+          <Text style={styles.fieldLabel}>Display name</Text><TextInput style={styles.input} value={profileName} onChangeText={setProfileName} placeholder="Name shown to other users" placeholderTextColor="#8B939F" />
+          <Text style={styles.fieldLabel}>Blood group (optional)</Text>
+          <View style={styles.bloodGrid}>{bloodGroups.map((item) => <TouchableOpacity key={item} onPress={() => setProfileGroup(profileGroup === item ? '' : item)} style={[styles.bloodOption, profileGroup === item && styles.bloodOptionSelected]}><Text style={[styles.bloodOptionText, profileGroup === item && styles.bloodOptionTextSelected]}>{item}</Text></TouchableOpacity>)}</View>
+          <Text style={styles.fieldLabel}>General area</Text><TextInput style={styles.input} value={profileArea} onChangeText={setProfileArea} placeholder="e.g. Ilford" placeholderTextColor="#8B939F" />
+          <View style={styles.settingRow}><View style={styles.settingCopy}><Text style={styles.cardTitle}>Available to donate</Text><Text style={styles.muted}>This is not a medical eligibility assessment.</Text></View><Switch value={available} onValueChange={setAvailable} trackColor={{ false: '#D8DDE4', true: '#E7A2AA' }} thumbColor={available ? '#C9293B' : '#FFFFFF'} /></View>
+          <View style={styles.settingRow}><View style={styles.settingCopy}><Text style={styles.cardTitle}>Show me in donor search</Text><Text style={styles.muted}>Shares your display name, blood group and general area with signed-in users.</Text></View><Switch value={contactOptIn} onValueChange={setContactOptIn} trackColor={{ false: '#D8DDE4', true: '#E7A2AA' }} thumbColor={contactOptIn ? '#C9293B' : '#FFFFFF'} /></View>
+          <PrimaryButton label="Save donor profile" onPress={handleSaveProfile} />
+        </View>
+        <Notice title="Your privacy">Only your chosen display name, blood group and general area are shown in the donor directory when you opt in and mark yourself available. Do not enter patient details.</Notice>
+      </>}
     </>
   );
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" />
-      <ExpoStatusBar style="dark" />
-      <View style={styles.topBar}><View style={styles.brand}><View style={styles.brandDot} /><Text style={styles.brandName}>BloodLink</Text></View><Text style={styles.ukLabel}>UK COMMUNITY</Text></View>
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {tab === 'Home' && renderHome()}
-        {tab === 'Find donors' && renderFindDonors()}
-        {tab === 'Requests' && renderRequests()}
-        {tab === 'Profile' && renderProfile()}
-        <Text style={styles.footer}>BloodLink is a community coordination prototype, not medical advice or an emergency service.</Text>
-      </ScrollView>
-      <View style={styles.tabBar}>{([
-        ['Home', 'Home'],
-        ['Find donors', 'Find'],
-        ['Requests', 'Requests'],
-        ['Profile', 'Profile'],
-      ] as [Tab, string][]).map(([value, label]) => (
-        <TouchableOpacity key={value} style={styles.tabItem} onPress={() => setTab(value)} accessibilityRole="button" accessibilityState={{ selected: tab === value }}>
-          <View style={[styles.tabIndicator, tab === value && styles.tabIndicatorActive]} />
-          <Text style={[styles.tabLabel, tab === value && styles.tabLabelActive]}>{label}</Text>
-        </TouchableOpacity>
-      ))}</View>
+      <StatusBar barStyle="dark-content" /><ExpoStatusBar style="dark" />
+      <View style={styles.topBar}><View style={styles.brand}><View style={styles.brandDot} /><Text style={styles.brandName}>BloodLink</Text></View><Text style={styles.ukLabel}>{user ? 'SIGNED IN' : 'UK COMMUNITY'}</Text></View>
+      {!!message && <View style={styles.message}><Text style={styles.messageText}>{message}</Text></View>}
+      {!!errorMessage && <View style={styles.errorMessage}><Text style={styles.errorText}>{errorMessage}</Text></View>}
+      {loading ? <View style={styles.loading}><ActivityIndicator size="large" color="#C9293B" /><Text style={styles.muted}>Connecting securely…</Text></View> : <>
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          {tab === 'Home' && renderHome()}{tab === 'Find donors' && renderFindDonors()}{tab === 'Requests' && renderRequests()}{tab === 'Profile' && renderProfile()}
+          <Text style={styles.footer}>BloodLink is a community coordination prototype, not medical advice or an emergency service.</Text>
+        </ScrollView>
+        <View style={styles.tabBar}>{([['Home', 'Home'], ['Find donors', 'Find'], ['Requests', 'Requests'], ['Profile', 'Profile']] as [Tab, string][]).map(([value, label]) => (
+          <TouchableOpacity key={value} style={styles.tabItem} onPress={() => { setTab(value); notify(''); }} accessibilityRole="button" accessibilityState={{ selected: tab === value }}>
+            <View style={[styles.tabIndicator, tab === value && styles.tabIndicatorActive]} /><Text style={[styles.tabLabel, tab === value && styles.tabLabelActive]}>{label}</Text>
+          </TouchableOpacity>
+        ))}</View>
+      </>}
     </SafeAreaView>
   );
 }
@@ -160,74 +273,35 @@ export default function App() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#FFFFFF' },
   topBar: { height: 58, paddingHorizontal: 22, borderBottomWidth: 1, borderBottomColor: '#F0E7E8', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  brandDot: { width: 13, height: 13, borderRadius: 7, backgroundColor: '#C9293B' },
-  brandName: { color: '#19212B', fontSize: 18, fontWeight: '800', letterSpacing: -0.5 },
-  ukLabel: { color: '#737B86', fontSize: 10, fontWeight: '800', letterSpacing: 1.2 },
-  scroll: { flex: 1 },
-  content: { padding: 22, paddingBottom: 34 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 9 }, brandDot: { width: 13, height: 13, borderRadius: 7, backgroundColor: '#C9293B' },
+  brandName: { color: '#19212B', fontSize: 18, fontWeight: '800', letterSpacing: -0.5 }, ukLabel: { color: '#737B86', fontSize: 10, fontWeight: '800', letterSpacing: 1.2 },
+  scroll: { flex: 1 }, content: { padding: 22, paddingBottom: 34 },
   hero: { backgroundColor: '#FFF5F5', borderRadius: 25, padding: 24, borderWidth: 1, borderColor: '#F8E2E4', marginBottom: 18 },
-  logoMark: { width: 42, height: 42, borderRadius: 14, backgroundColor: '#C9293B', alignItems: 'center', justifyContent: 'center', marginBottom: 24 },
-  logoMarkText: { color: '#FFFFFF', fontSize: 23, fontWeight: '900' },
-  heroKicker: { color: '#B32133', fontSize: 10, fontWeight: '900', letterSpacing: 1.5, marginBottom: 10 },
-  heroTitle: { color: '#19212B', fontSize: 36, fontWeight: '900', letterSpacing: -1.2, lineHeight: 40, marginBottom: 12 },
-  heroText: { color: '#5F6875', fontSize: 14, lineHeight: 21, marginBottom: 22 },
-  primaryButton: { minHeight: 50, borderRadius: 14, backgroundColor: '#C9293B', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
-  primaryButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
-  notice: { backgroundColor: '#F8F9FB', borderWidth: 1, borderColor: '#E8EBF0', borderRadius: 17, padding: 16, marginBottom: 25 },
-  noticeTitle: { color: '#242D39', fontSize: 14, fontWeight: '800', marginBottom: 5 },
-  noticeText: { color: '#626D7A', fontSize: 12, lineHeight: 18 },
-  sectionTitle: { color: '#19212B', fontSize: 18, fontWeight: '800', marginBottom: 13, marginTop: 2 },
-  actionGrid: { flexDirection: 'row', gap: 12, marginBottom: 27 },
-  actionCard: { flex: 1, padding: 16, borderWidth: 1, borderColor: '#ECEEF2', borderRadius: 17, backgroundColor: '#FFFFFF', minHeight: 150 },
-  actionIcon: { color: '#C9293B', fontSize: 27, fontWeight: '700', marginBottom: 12 },
-  actionTitle: { color: '#202936', fontSize: 14, fontWeight: '800', marginBottom: 5 },
-  actionText: { color: '#737D89', fontSize: 12, lineHeight: 17 },
-  stepRow: { flexDirection: 'row', gap: 14, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#F0F1F4' },
-  stepNumber: { color: '#C9293B', fontSize: 13, fontWeight: '900', paddingTop: 2 },
-  stepCopy: { flex: 1 },
-  cardTitle: { color: '#202936', fontSize: 14, fontWeight: '800', marginBottom: 4 },
-  muted: { color: '#737D89', fontSize: 12, lineHeight: 18 },
-  header: { marginTop: 10, marginBottom: 22 },
-  eyebrow: { color: '#C9293B', fontSize: 10, fontWeight: '900', letterSpacing: 1.4, marginBottom: 9 },
-  title: { color: '#19212B', fontSize: 30, fontWeight: '900', letterSpacing: -0.8, marginBottom: 8 },
-  subtitle: { color: '#68727F', fontSize: 13, lineHeight: 20 },
-  input: { minHeight: 50, borderWidth: 1, borderColor: '#E2E6EB', borderRadius: 13, paddingHorizontal: 14, color: '#202936', fontSize: 14, marginBottom: 18, backgroundColor: '#FFFFFF' },
-  fieldLabel: { color: '#2A3340', fontSize: 12, fontWeight: '800', marginBottom: 10, marginTop: 3 },
-  chipRow: { gap: 8, paddingBottom: 15 },
-  chip: { paddingHorizontal: 15, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: '#E2E6EB', backgroundColor: '#FFFFFF' },
-  chipSelected: { backgroundColor: '#C9293B', borderColor: '#C9293B' },
-  chipText: { color: '#4F5966', fontSize: 12, fontWeight: '700' },
-  chipTextSelected: { color: '#FFFFFF' },
-  privacyNote: { backgroundColor: '#FFF8F0', borderRadius: 12, padding: 12, marginBottom: 15 },
-  privacyNoteText: { color: '#85603C', fontSize: 11, lineHeight: 17 },
+  logoMark: { width: 42, height: 42, borderRadius: 14, backgroundColor: '#C9293B', alignItems: 'center', justifyContent: 'center', marginBottom: 24 }, logoMarkText: { color: '#FFFFFF', fontSize: 23, fontWeight: '900' },
+  heroKicker: { color: '#B32133', fontSize: 10, fontWeight: '900', letterSpacing: 1.5, marginBottom: 10 }, heroTitle: { color: '#19212B', fontSize: 36, fontWeight: '900', letterSpacing: -1.2, lineHeight: 40, marginBottom: 12 },
+  heroText: { color: '#5F6875', fontSize: 14, lineHeight: 21, marginBottom: 22 }, primaryButton: { minHeight: 50, borderRadius: 14, backgroundColor: '#C9293B', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
+  primaryButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' }, disabled: { opacity: 0.65 },
+  notice: { backgroundColor: '#F8F9FB', borderWidth: 1, borderColor: '#E8EBF0', borderRadius: 17, padding: 16, marginBottom: 25 }, noticeTitle: { color: '#242D39', fontSize: 14, fontWeight: '800', marginBottom: 5 }, noticeText: { color: '#626D7A', fontSize: 12, lineHeight: 18 },
+  sectionTitle: { color: '#19212B', fontSize: 18, fontWeight: '800', marginBottom: 13, marginTop: 2 }, actionGrid: { flexDirection: 'row', gap: 12, marginBottom: 27 },
+  actionCard: { flex: 1, padding: 16, borderWidth: 1, borderColor: '#ECEEF2', borderRadius: 17, backgroundColor: '#FFFFFF', minHeight: 150 }, actionIcon: { color: '#C9293B', fontSize: 27, fontWeight: '700', marginBottom: 12 },
+  actionTitle: { color: '#202936', fontSize: 14, fontWeight: '800', marginBottom: 5 }, actionText: { color: '#737D89', fontSize: 12, lineHeight: 17 },
+  cardTitle: { color: '#202936', fontSize: 14, fontWeight: '800', marginBottom: 4 }, muted: { color: '#737D89', fontSize: 12, lineHeight: 18 },
+  header: { marginTop: 10, marginBottom: 22 }, eyebrow: { color: '#C9293B', fontSize: 10, fontWeight: '900', letterSpacing: 1.4, marginBottom: 9 }, title: { color: '#19212B', fontSize: 30, fontWeight: '900', letterSpacing: -0.8, marginBottom: 8 }, subtitle: { color: '#68727F', fontSize: 13, lineHeight: 20 },
+  input: { minHeight: 50, borderWidth: 1, borderColor: '#E2E6EB', borderRadius: 13, paddingHorizontal: 14, color: '#202936', fontSize: 14, marginBottom: 18, backgroundColor: '#FFFFFF' }, multiline: { minHeight: 90, paddingTop: 13, textAlignVertical: 'top' },
+  fieldLabel: { color: '#2A3340', fontSize: 12, fontWeight: '800', marginBottom: 10, marginTop: 3 }, chipRow: { gap: 8, paddingBottom: 15 },
+  chip: { paddingHorizontal: 15, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: '#E2E6EB', backgroundColor: '#FFFFFF' }, chipSelected: { backgroundColor: '#C9293B', borderColor: '#C9293B' },
+  chipText: { color: '#4F5966', fontSize: 12, fontWeight: '700' }, chipTextSelected: { color: '#FFFFFF' }, textButton: { alignItems: 'center', padding: 14 }, textButtonText: { color: '#B32133', fontSize: 12, fontWeight: '800' },
+  formCard: { borderWidth: 1, borderColor: '#ECEEF2', borderRadius: 18, padding: 17, marginBottom: 20 }, bloodGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 20 },
+  bloodOption: { width: '22%', minHeight: 42, borderRadius: 11, borderWidth: 1, borderColor: '#E2E6EB', alignItems: 'center', justifyContent: 'center' }, bloodOptionSelected: { backgroundColor: '#C9293B', borderColor: '#C9293B' },
+  bloodOptionText: { color: '#515B68', fontSize: 12, fontWeight: '800' }, bloodOptionTextSelected: { color: '#FFFFFF' },
   donorCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, borderWidth: 1, borderColor: '#ECEEF2', marginBottom: 10 },
-  bloodBadge: { width: 48, height: 48, borderRadius: 15, backgroundColor: '#FFF0F1', alignItems: 'center', justifyContent: 'center' },
-  bloodBadgeText: { color: '#C9293B', fontSize: 14, fontWeight: '900' },
-  donorInfo: { flex: 1 },
-  availableText: { color: '#27815C', fontSize: 10, fontWeight: '700', marginTop: 5 },
-  outlineButton: { borderWidth: 1, borderColor: '#E8B8BE', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 },
-  outlineButtonText: { color: '#B32133', fontSize: 11, fontWeight: '800' },
-  emptyState: { padding: 24, borderRadius: 16, backgroundColor: '#F8F9FB', alignItems: 'center', gap: 5 },
-  formCard: { borderWidth: 1, borderColor: '#ECEEF2', borderRadius: 18, padding: 17, marginBottom: 20 },
-  bloodGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 20 },
-  bloodOption: { width: '22%', minHeight: 42, borderRadius: 11, borderWidth: 1, borderColor: '#E2E6EB', alignItems: 'center', justifyContent: 'center' },
-  bloodOptionSelected: { backgroundColor: '#C9293B', borderColor: '#C9293B' },
-  bloodOptionText: { color: '#515B68', fontSize: 12, fontWeight: '800' },
-  bloodOptionTextSelected: { color: '#FFFFFF' },
-  formHint: { color: '#747E8A', fontSize: 11, lineHeight: 17, marginBottom: 18 },
-  successCard: { backgroundColor: '#F1FAF5', borderWidth: 1, borderColor: '#D6F0E1', borderRadius: 18, padding: 18, gap: 10, marginBottom: 20 },
-  successTitle: { color: '#176842', fontSize: 16, fontWeight: '800' },
-  availabilityRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, marginBottom: 10 },
-  toggle: { width: 46, height: 27, borderRadius: 14, backgroundColor: '#D8DDE4', padding: 3, justifyContent: 'center' },
-  toggleOn: { backgroundColor: '#C9293B' },
-  toggleKnob: { width: 21, height: 21, borderRadius: 11, backgroundColor: '#FFFFFF' },
-  toggleKnobOn: { alignSelf: 'flex-end' },
-  footer: { color: '#9AA1AA', fontSize: 10, lineHeight: 15, textAlign: 'center', marginTop: 22, paddingHorizontal: 10 },
-  tabBar: { height: 68, borderTopWidth: 1, borderTopColor: '#ECEEF2', flexDirection: 'row', alignItems: 'stretch', paddingHorizontal: 8, backgroundColor: '#FFFFFF' },
-  tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 7 },
-  tabIndicator: { width: 22, height: 3, borderRadius: 2, backgroundColor: 'transparent' },
-  tabIndicatorActive: { backgroundColor: '#C9293B' },
-  tabLabel: { color: '#7B8490', fontSize: 10, fontWeight: '700' },
-  tabLabelActive: { color: '#C9293B' }
+  bloodBadge: { width: 48, height: 48, borderRadius: 15, backgroundColor: '#FFF0F1', alignItems: 'center', justifyContent: 'center' }, bloodBadgeText: { color: '#C9293B', fontSize: 14, fontWeight: '900' }, donorInfo: { flex: 1 }, availableText: { color: '#27815C', fontSize: 10, fontWeight: '700', marginTop: 5 },
+  emptyState: { padding: 24, borderRadius: 16, backgroundColor: '#F8F9FB', alignItems: 'center', gap: 5, marginBottom: 18 }, requestCard: { padding: 15, borderRadius: 15, borderWidth: 1, borderColor: '#ECEEF2', marginBottom: 10 },
+  requestHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, status: { color: '#8B4D17', backgroundColor: '#FFF4E5', overflow: 'hidden', borderRadius: 9, paddingHorizontal: 8, paddingVertical: 4, fontSize: 10, fontWeight: '800', textTransform: 'capitalize' },
+  accountRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 18, padding: 14, borderWidth: 1, borderColor: '#ECEEF2', borderRadius: 15 }, avatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#FFF0F1', alignItems: 'center', justifyContent: 'center' }, avatarText: { color: '#C9293B', fontWeight: '900', fontSize: 17 },
+  settingRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: '#F0F1F4', marginBottom: 12 }, settingCopy: { flex: 1 }, refreshButton: { alignSelf: 'flex-start', paddingVertical: 10, paddingHorizontal: 3 },
+  message: { paddingHorizontal: 18, paddingVertical: 10, backgroundColor: '#F0FAF4' }, messageText: { color: '#176842', fontSize: 12 }, errorMessage: { paddingHorizontal: 18, paddingVertical: 10, backgroundColor: '#FFF1F1' }, errorText: { color: '#A71F2D', fontSize: 12 },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }, footer: { color: '#9AA1AA', fontSize: 10, lineHeight: 15, textAlign: 'center', marginTop: 22, paddingHorizontal: 10 },
+  tabBar: { height: 68, borderTopWidth: 1, borderTopColor: '#ECEEF2', flexDirection: 'row', alignItems: 'stretch', paddingHorizontal: 8, backgroundColor: '#FFFFFF' }, tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 7 },
+  tabIndicator: { width: 22, height: 3, borderRadius: 2, backgroundColor: 'transparent' }, tabIndicatorActive: { backgroundColor: '#C9293B' }, tabLabel: { color: '#7B8490', fontSize: 10, fontWeight: '700' }, tabLabelActive: { color: '#C9293B' },
 });
