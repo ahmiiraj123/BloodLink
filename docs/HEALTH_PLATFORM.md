@@ -9,8 +9,8 @@
 - Normal user signup/login and hospital application signup.
 - Hospital GPS capture and pending-location application state.
 - Admin hospital and doctor review, and user profile approval.
-- Patient-reported conditions, allergies and medicines; visit timeline and test-result view.
-- Hospital doctor records, working days/hours, appointment slot generation, capacity-limited booking, approval/rejection/cancellation.
+- Patient-reported conditions, allergies, medicines, immunisations, measurements, test results and private health-document uploads; visit timeline with hospital, procedures, treatments and medicines.
+- Hospital doctor records, registration references, working days/hours, per-doctor daily appointment limits, overlap-checked slot generation, configurable booking windows, capacity-limited booking, approval/rejection/cancellation.
 - Hospital patient lookup constrained by linked/appointment/share permissions; encounter and test-result entry.
 - Time-limited patient-controlled health record sharing and revocation.
 - Hospital-link request/confirmation workflow, with a configurable verified-user switch interval.
@@ -18,7 +18,7 @@
 - In-app notification records, email outbox, push outbox, email and Expo push dispatch Edge Functions.
 - Database RLS policies, private-schema authorization helpers, access audit entries and database-side booking-capacity checks.
 
-## Email delivery
+## Database migrations\nThe project migration history is checked into `supabase/migrations/`. The initial admin bootstrap file is intentionally a no-op for fresh installations; assign the first admin only after creating and confirming the account.\n\n## Email delivery
 The email dispatcher is deployed as Supabase Edge Function `bloodlink-email-dispatcher`. The database queues email events; the dispatcher sends them through Resend.
 
 Configure these Supabase Edge Function secrets before expecting email delivery:
