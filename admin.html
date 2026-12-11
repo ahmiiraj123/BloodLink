@@ -206,9 +206,9 @@ async function loadUsers(){
   platformUsers=await rpc('platform_admin_list_users')||[];
   $('usersTable').innerHTML=table(['Account','Status','Created','Action'],platformUsers.map(u=>{
    const status=u.activation_status||'incomplete';
-   const canChange=!!u.display_name;
+   const canChange=!!u.display_name&&!u.is_platform_admin;
    const next=status==='suspended'?'active':'suspended';
-   return '<tr><td><strong>'+esc(u.display_name||'Profile not completed')+'</strong><div class="muted">'+esc(u.email||'—')+'</div></td><td><span class="pill '+(status==='active'?'good':status==='suspended'?'bad':'warn')+'">'+esc(status.replace('_',' '))+'</span></td><td>'+esc(date(u.created_at))+'</td><td><button class="btn small '+(next==='suspended'?'danger':'primary')+'" data-user-status="'+esc(u.user_id)+'" data-next-status="'+esc(next)+'" '+(!canChange?'disabled':'')+'>'+ (next==='suspended'?'Suspend profile':'Reactivate profile') +'</button></td></tr>';
+   return '<tr><td><strong>'+esc(u.display_name||'Profile not completed')+'</strong><div class="muted">'+esc(u.email||'—')+'</div>'+(u.is_platform_admin?'<span class="pill">Platform administrator</span>':'')+'</td><td><span class="pill '+(status==='active'?'good':status==='suspended'?'bad':'warn')+'">'+esc(status.replace('_',' '))+'</span></td><td>'+esc(date(u.created_at))+'</td><td><button class="btn small '+(next==='suspended'?'danger':'primary')+'" data-user-status="'+esc(u.user_id)+'" data-next-status="'+esc(next)+'" '+(!canChange?'disabled':'')+'>'+ (u.is_platform_admin?'Manage via platform roles':!canChange?'Profile incomplete':next==='suspended'?'Suspend profile':'Reactivate profile') +'</button></td></tr>';
   }));
  }catch(e){fail(e)}
 }
