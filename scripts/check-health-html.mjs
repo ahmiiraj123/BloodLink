@@ -7,7 +7,8 @@ if (start < 0) throw new Error('index.html does not contain its module script');
 const scriptStart = start + openTag.length;
 const end = html.indexOf('</script>', scriptStart);
 if (end < 0) throw new Error('index.html module script is not closed');
-new Function(html.slice(scriptStart, end));
+const moduleSource = html.slice(scriptStart, end).replace(/^\s*import\s+\{\s*createClient\s*\}\s+from\s+['"][^'"]+['"];?\s*/, '');
+new Function(moduleSource);
 for (const required of ['hospital_doctors', 'appointment_slots', 'patient_encounters', 'bloodlink-email-dispatcher', 'bloodlink-push-dispatcher']) {
   if (!html.includes(required)) throw new Error(`index.html is missing expected feature marker: ${required}`);
 }
