@@ -11,7 +11,13 @@ export type DonorProfile = {
   area: string;
   is_available: boolean;
   contact_opt_in: boolean;
+  activation_status?: 'incomplete' | 'pending_verification' | 'active' | 'suspended';
+  blood_group_verified?: boolean;
+  linked_hospital_id?: string | null;
+  donor_visibility?: 'hidden' | 'hospitals_only' | 'all_users';
+  allow_in_app_contact?: boolean;
 };
+export type Hospital = { id: string; name: string; address: string; postcode: string; area: string; status: string; };
 
 export type BloodRequest = {
   id: string;
@@ -59,7 +65,7 @@ export async function getMyProfile(): Promise<DonorProfile | null> {
   if (authError) throw authError;
   if (!authData.user) return null;
   const { data, error } = await client.from('profiles')
-    .select('id, display_name, blood_group, area, is_available, contact_opt_in')
+    .select('id, display_name, blood_group, area, is_available, contact_opt_in, activation_status, blood_group_verified, linked_hospital_id, donor_visibility, allow_in_app_contact')
     .eq('id', authData.user.id).maybeSingle();
   if (error) throw error;
   return data as DonorProfile | null;
@@ -71,12 +77,14 @@ export async function saveDonorProfile(profile: {
   area: string;
   is_available: boolean;
   contact_opt_in: boolean;
+  donor_visibility?: 'hidden' | 'hospitals_only' | 'all_users';
+  allow_in_app_contact?: boolean;
 }) {
   const client = requireBackend();
   const { data: authData, error: authError } = await client.auth.getUser();
   if (authError) throw authError;
   if (!authData.user) throw new Error('Sign in to save your donor profile.');
-  const payload = { ...profile, updated_at: new Date().toISOString() };
+  const payload = { ...profile, donor_visibility: profile.donor_visibility ?? (profile.contact_opt_in ? 'all_users' : 'hidden'), allow_in_app_contact: profile.allow_in_app_contact ?? true, updated_at: new Date().toISOString() };
   const { data: existing, error: readError } = await client.from('profiles')
     .select('id').eq('id', authData.user.id).maybeSingle();
   if (readError) throw readError;
@@ -85,7 +93,7 @@ export async function saveDonorProfile(profile: {
     : await client.from('profiles').insert({ id: authData.user.id, ...payload });
   if (write.error) throw write.error;
   const { data, error } = await client.from('profiles')
-    .select('id, display_name, blood_group, area, is_available, contact_opt_in')
+    .select('id, display_name, blood_group, area, is_available, contact_opt_in, activation_status, blood_group_verified, linked_hospital_id, donor_visibility, allow_in_app_contact')
     .eq('id', authData.user.id).single();
   if (error) throw error;
   return data as DonorProfile;
@@ -113,12 +121,18 @@ export async function createBloodRequest(input: {
   const { data: authData, error: authError } = await client.auth.getUser();
   if (authError) throw authError;
   if (!authData.user) throw new Error('Sign in before submitting a blood request.');
+  const { data: profile, error: profileError } = await client.from('profiles').select('linked_hospital_id').eq('id', authData.user.id).maybeSingle();
+  if (profileError) throw profileError;
+  const { data: activated, error: activationError } = await client.rpc('is_fully_activated');
+  if (activationError) throw activationError;
+  if (!activated) throw new Error('Activate your account and link an active hospital before submitting a blood request.');
   const { data, error } = await client.from('blood_requests').insert({
     requester_id: authData.user.id,
     blood_group: input.blood_group,
     area: input.area.trim(),
     hospital_name: input.hospital_name?.trim() || null,
     details: input.details?.trim() || null,
+    hospital_id: profile?.linked_hospital_id ?? null,
   }).select('id, requester_id, blood_group, area, hospital_name, details, status, created_at').single();
   if (error) throw error;
   return data as BloodRequest;
@@ -134,4 +148,50 @@ export async function getMyBloodRequests() {
     .eq('requester_id', authData.user.id).order('created_at', { ascending: false }).limit(50);
   if (error) throw error;
   return (data ?? []) as BloodRequest[];
+}
+ 
+export async function getActiveHospitals(): Promise<Hospital[]> {
+  const { data, error } = await requireBackend().from('hospitals')
+    .select('id,name,address,postcode,area,status').eq('status','active').order('name').limit(100);
+  if (error) throw error;
+  return (data ?? []) as Hospital[];
+}
+export async function linkMyHospital(hospitalId: string) {
+  const { error } = await requireBackend().rpc('link_my_hospital', { p_hospital_id: hospitalId });
+  if (error) throw error;
+}
+export async function activateMyProfile() {
+  const { error } = await requireBackend().rpc('activate_my_profile');
+  if (error) throw error;
+}
+export async function registerHospital(input: {name:string;address:string;postcode:string;area:string;phone?:string;email?:string;professional_registration_number:string}) {
+  const client = requireBackend();
+  const { data: authData, error: authError } = await client.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) throw new Error('Sign in first.');
+  const { data: hospital, error } = await client.from('hospitals').insert({
+    name: input.name.trim(), address: input.address.trim(), postcode: input.postcode.trim(),
+    area: input.area.trim(), phone: input.phone?.trim() || null, email: input.email?.trim() || null,
+    created_by: authData.user.id, status: 'pending_review',
+  }).select('id').single();
+  if (error) throw error;
+  const { error: membershipError } = await client.from('hospital_memberships').insert({
+    hospital_id: hospital.id, user_id: authData.user.id,
+    professional_registration_number: input.professional_registration_number.trim(),
+    membership_role: 'doctor', status: 'pending_review',
+  });
+  if (membershipError) throw membershipError;
+  return hospital.id as string;
+}
+export async function requestDoctorAccess(hospitalId: string, registrationNumber: string) {
+  const client = requireBackend();
+  const { data: authData, error: authError } = await client.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) throw new Error('Sign in first.');
+  const { error } = await client.from('hospital_memberships').insert({
+    hospital_id: hospitalId, user_id: authData.user.id,
+    professional_registration_number: registrationNumber.trim(),
+    membership_role: 'doctor', status: 'pending_review',
+  });
+  if (error) throw error;
 }
