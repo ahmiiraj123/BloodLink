@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 const html = readFileSync(new URL('../health.html', import.meta.url), 'utf8');
-const match = html.match(/<script type="module">([\\s\\S]*?)<\\/script>/);
+const match = html.match(/<script type="module">([\s\S]*?)<\/script>/);
 if (!match) throw new Error('health.html does not contain its module script');
 new Function(match[1]);
 for (const required of ['hospital_doctors', 'appointment_slots', 'patient_encounters', 'bloodlink-email-dispatcher', 'bloodlink-push-dispatcher']) {
