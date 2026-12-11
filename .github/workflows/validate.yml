@@ -19,6 +19,9 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    env:
+      EXPO_PUBLIC_SUPABASE_URL: https://ibhuapplvzaquftpaygz.supabase.co
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_oLH40soAxtYbrmqFEptTkA_7gRZAVpW
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
