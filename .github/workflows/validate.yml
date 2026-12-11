@@ -1,4 +1,4 @@
-name: Validate and publish BloodLink test preview
+name: Validate BloodLink and build browser preview
 
 on:
   push:
@@ -9,8 +9,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 jobs:
   validate:
@@ -31,23 +29,10 @@ jobs:
         run: npm run typecheck
       - name: Export Expo web preview
         run: npx expo export --platform web
-      - name: Upload web preview
-        uses: actions/upload-pages-artifact@v3
+      - name: Upload web preview artifact
+        uses: actions/upload-artifact@v4
         with:
+          name: bloodlink-web-preview
           path: dist
-
-  deploy-preview:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: validate
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-        with:
-          enablement: true
-      - name: Publish browser test preview
-        id: deployment
-        uses: actions/deploy-pages@v4
+          if-no-files-found: error
+          retention-days: 7
