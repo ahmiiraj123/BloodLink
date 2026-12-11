@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, SafeAreaView, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Platform, SafeAreaView, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import type { User } from '@supabase/supabase-js';
+import * as Notifications from 'expo-notifications';
 import {
   BloodGroup, BloodRequest, DonorProfile, createBloodRequest, findAvailableDonors,
   activateMyProfile, getActiveHospitals, getCurrentUser, getMyBloodRequests, getMyProfile, Hospital, linkMyHospital, registerHospital, registerWithEmail, saveDonorProfile,
-  signInWithEmail, signOut,
+  signInWithEmail, signOut, registerPushDeviceToken,
 } from './src/lib/api';
 
 type Tab = 'Home' | 'Find donors' | 'Requests' | 'Profile' | 'Hospitals';
@@ -118,6 +119,25 @@ export default function App() {
     })();
     return () => { active = false; };
   }, [loadHospitals]);
+
+  useEffect(() => {
+    if (!user || Platform.OS === 'web') return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const current = await Notifications.getPermissionsAsync();
+        let status = current.status;
+        if (status !== 'granted') status = (await Notifications.requestPermissionsAsync()).status;
+        if (status !== 'granted' || cancelled) return;
+        const token = await Notifications.getExpoPushTokenAsync();
+        if (!cancelled) await registerPushDeviceToken(token.data, Platform.OS);
+      } catch (e) {
+        // Push registration is best-effort; app use must not be blocked by OS/EAS push setup.
+        console.warn('Push notification registration unavailable', e);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user]);
 
   useEffect(() => { if (user && tab === 'Find donors') void loadDonors(); }, [user, tab, loadDonors]);
   useEffect(() => { if (user && tab === 'Hospitals') void loadHospitals(); }, [user, tab, loadHospitals]);
