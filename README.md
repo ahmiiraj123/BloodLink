@@ -4,15 +4,15 @@ A UK-first blood donation and blood-request mobile app for iOS and Android, buil
 
 ## Live browser test preview
 
-Open the browser test app at: https://ahmiiraj123.github.io/BloodLink/
+Open the browser test app at: https://ahmiiraj123.github.io/BloodLink/\n\nOpen the expanded personal-health workspace at: https://ahmiiraj123.github.io/BloodLink/health.html
 
 The browser preview is a lightweight HTML client using the same Supabase Auth and Postgres database as the Expo app. GitHub Actions deploys the static preview; the separate Expo validation workflow runs TypeScript checking and exports the native app's web bundle as an artifact.
 
 ## Current status
 
-The database now includes role-safe user profiles, hospitals and doctor memberships, account activation and hospital linking, hospital-verified blood groups, transparent blood-test service fees, request review and urgency escalation, donation history and points, in-app chat tables, reporting/blocking, and notification queues. The browser preview now includes hospital onboarding, linking/activation, test booking requests, hospital tools, and administrator review queues.
+The database now includes the original blood donation workflows plus health records, hospital doctors, appointment slots and bookings, patient encounters, medicines, allergies, conditions, test results, time-limited health-record sharing, hospital-link confirmation, private accepted-donor contact details, in-app notifications, email outbox and push outbox. The new browser workspace adds patient, hospital and admin dashboards. See [Health platform implementation notes](docs/HEALTH_PLATFORM.md).
 
-**Important:** the first administrator still needs to be assigned to the correct account. Email, push and SMS delivery workers are not yet connected; notification jobs are queued only. The app is a prototype and is not ready for real patient data or public medical use.
+**Important:** the first administrator account has been assigned. Email and Expo push dispatchers are deployed, but email delivery requires the Resend secrets documented in `docs/HEALTH_PLATFORM.md`; native push requires valid Expo/EAS and platform credentials. The app is a prototype and is not ready for real patient data or public medical use.
 
 ## Features
 
@@ -27,12 +27,12 @@ The database now includes role-safe user profiles, hospitals and doctor membersh
 - Blood requests with unique request numbers, hospital review, and doctor/admin urgency escalation
 - Donation history, hospital verification and recognition points
 - In-app conversation/message tables, account blocking and user reports
-- Notification outbox for email/push/SMS/in-app jobs (delivery integrations still pending)
+- In-app, email-outbox and push-outbox notification workflows; Resend and native push delivery require provider/platform configuration
 - Row Level Security and column-level grants for sensitive profile fields
 
 ## Testing the browser preview
 
-1. Open the live browser preview.
+1. Open the [BloodLink Health workspace](https://ahmiiraj123.github.io/BloodLink/health.html).
 2. Sign in with a confirmed test account and save a profile.
 3. Open **Hospitals & activation**. If no verified hospital exists yet, the administrator must approve a submitted hospital first.
 4. Link an active hospital and activate the account before submitting a request.
