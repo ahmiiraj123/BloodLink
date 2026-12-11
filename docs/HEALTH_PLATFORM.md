@@ -3,7 +3,8 @@
 ## Browser test workspace
 - Main preview: https://ahmiiraj123.github.io/BloodLink/
 - Health workspace: https://ahmiiraj123.github.io/BloodLink/health.html
-- The health workspace uses the same Supabase Auth and Postgres project as the Expo client.
+- Platform administration: https://ahmiiraj123.github.io/BloodLink/admin.html
+- The health workspace uses the same Supabase Auth and Postgres project as the Expo client. Platform roles and permissions are separate from healthcare roles.
 
 ## Current implemented areas
 - Normal user signup/login and hospital application signup.
@@ -18,7 +19,15 @@
 - In-app notification records, email outbox, push outbox, email and Expo push dispatch Edge Functions.
 - Database RLS policies, private-schema authorization helpers, access audit entries and database-side booking-capacity checks.
 
-## Database migrations\nThe project migration history is checked into `supabase/migrations/`. The initial admin bootstrap file is intentionally a no-op for fresh installations; assign the first admin only after creating and confirming the account.\n\n## Email delivery
+## Platform administration and database migrations
+
+The project migration history is checked into `supabase/migrations/`. Platform administration is handled separately in `admin.html`; its role table is not the healthcare `user_roles` table.
+
+After the fresh data reset, no accounts exist. Create the first owner account through `admin.html` using the server-side allowlisted owner email. If email confirmation is enabled, confirm the email and sign in again. Enrol and verify an authenticator TOTP factor; all platform admin RPCs require an AAL2 session. A manager can only receive the specific permissions assigned by the Super Admin. Initial bootstrap is closed after the first Super Admin is created.
+
+Before production, enable Supabase Auth leaked-password protection in the Auth security settings and review all existing SECURITY DEFINER RPC permissions. The browser UI does not replace database-side authorization.
+
+## Email delivery
 The email dispatcher is deployed as Supabase Edge Function `bloodlink-email-dispatcher`. The database queues email events; the dispatcher sends them through Resend.
 
 Configure these Supabase Edge Function secrets before expecting email delivery:
