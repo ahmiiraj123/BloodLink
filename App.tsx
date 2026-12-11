@@ -1,15 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, SafeAreaView, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, SafeAreaView, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import type { User } from '@supabase/supabase-js';
 import * as Notifications from 'expo-notifications';
+import { WebView } from 'react-native-webview';
 import {
   BloodGroup, BloodRequest, DonorProfile, createBloodRequest, findAvailableDonors,
   activateMyProfile, getActiveHospitals, getCurrentUser, getMyBloodRequests, getMyProfile, Hospital, linkMyHospital, registerHospital, registerWithEmail, saveDonorProfile,
   signInWithEmail, signOut, registerPushDeviceToken,
 } from './src/lib/api';
 
-type Tab = 'Home' | 'Find donors' | 'Requests' | 'Profile' | 'Hospitals';
+type Tab = 'Home' | 'Find donors' | 'Requests' | 'Profile' | 'Hospitals' | 'Health';
 const bloodGroups: BloodGroup[] = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
 export default function App() {
@@ -367,11 +368,33 @@ export default function App() {
       {!!message && <View style={styles.message}><Text style={styles.messageText}>{message}</Text></View>}
       {!!errorMessage && <View style={styles.errorMessage}><Text style={styles.errorText}>{errorMessage}</Text></View>}
       {loading ? <View style={styles.loading}><ActivityIndicator size="large" color="#C9293B" /><Text style={styles.muted}>Connecting securely…</Text></View> : <>
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          {tab === 'Home' && renderHome()}{tab === 'Find donors' && renderFindDonors()}{tab === 'Requests' && renderRequests()}{tab === 'Profile' && renderProfile()}{tab === 'Hospitals' && renderHospitals()}
-          <Text style={styles.footer}>BloodLink is a community coordination prototype, not medical advice or an emergency service.</Text>
-        </ScrollView>
-        <View style={styles.tabBar}>{([['Home', 'Home'], ['Find donors', 'Find'], ['Requests', 'Requests'], ['Hospitals', 'Hospitals'], ['Profile', 'Profile']] as [Tab, string][]).map(([value, label]) => (
+        {tab === 'Health' ? (
+          <View style={{ flex: 1 }}>
+            {Platform.OS === 'web' ? (
+              <View style={[styles.content, { flex: 1, justifyContent: 'center' }]}>
+                <Text style={styles.sectionTitle}>BloodLink Health</Text>
+                <Text style={styles.muted}>Open the complete personal health and hospital workspace.</Text>
+                <PrimaryButton label="Open Health workspace" onPress={() => Linking.openURL('https://ahmiiraj123.github.io/BloodLink/health.html')} />
+              </View>
+            ) : (
+              <WebView
+                source={{ uri: 'https://ahmiiraj123.github.io/BloodLink/health.html' }}
+                startInLoadingState
+                renderLoading={() => <View style={styles.loading}><ActivityIndicator size="large" color="#C9293B" /></View>}
+                onShouldStartLoadWithRequest={(request) => {
+                  if (request.url.startsWith('https://www.google.com/maps')) { void Linking.openURL(request.url); return false; }
+                  return true;
+                }}
+              />
+            )}
+          </View>
+        ) : (
+          <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            {tab === 'Home' && renderHome()}{tab === 'Find donors' && renderFindDonors()}{tab === 'Requests' && renderRequests()}{tab === 'Profile' && renderProfile()}{tab === 'Hospitals' && renderHospitals()}
+            <Text style={styles.footer}>BloodLink is a community coordination prototype, not medical advice or an emergency service.</Text>
+          </ScrollView>
+        )}
+        <View style={styles.tabBar}>{([['Home', 'Home'], ['Find donors', 'Find'], ['Requests', 'Requests'], ['Hospitals', 'Hospitals'], ['Health', 'Health'], ['Profile', 'Profile']] as [Tab, string][]).map(([value, label]) => (
           <TouchableOpacity key={value} style={styles.tabItem} onPress={() => { setTab(value); notify(''); }} accessibilityRole="button" accessibilityState={{ selected: tab === value }}>
             <View style={[styles.tabIndicator, tab === value && styles.tabIndicatorActive]} /><Text style={[styles.tabLabel, tab === value && styles.tabLabelActive]}>{label}</Text>
           </TouchableOpacity>
