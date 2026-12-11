@@ -40,17 +40,6 @@ export default function App() {
     setErrorMessage(isError ? text : '');
   };
 
-  const loadProfile = useCallback(async () => {
-    const profile = await getMyProfile();
-    if (profile) {
-      setProfileName(profile.display_name);
-      setProfileGroup(profile.blood_group ?? '');
-      setProfileArea(profile.area);
-      setAvailable(profile.is_available);
-      setContactOptIn(profile.contact_opt_in);
-    }
-  }, []);
-
   const loadDonors = useCallback(async () => {
     if (!user) { setDonors([]); return; }
     try {
