@@ -36,6 +36,18 @@
     <p class="statusline" style="margin-top:18px">Never share your password or verification codes. Admin actions are audited.</p>
     <p><a href="./health.html">Go to BloodLink Health</a></p>
   </section>
+  <section id="mfaPanel" class="auth-card hidden">
+    <div class="brand"><span class="mark">+</span><span>BloodLink <span class="muted">/ MFA</span></span></div>
+    <h1>Verify administrator identity</h1>
+    <p class="muted">A verified authenticator is required for platform access. Keep your recovery details private.</p>
+    <div id="mfaMsg" class="notice hidden" role="status"></div>
+    <div id="mfaSetupDetails" class="hidden">
+      <p>Scan this QR code with an authenticator app, or enter the setup key manually.</p>
+      <div style="text-align:center;padding:14px"><img id="mfaQr" alt="Authenticator enrollment QR code" style="max-width:240px;width:100%;height:auto"><p><code id="mfaSecret" style="overflow-wrap:anywhere"></code></p></div>
+    </div>
+    <form id="mfaForm"><div class="field"><label for="mfaCode">6-digit authenticator code</label><input id="mfaCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required></div><button class="btn primary" style="width:100%" type="submit">Verify and continue</button></form>
+    <button class="btn" id="mfaCancel" style="width:100%;margin-top:8px">Sign out</button>
+  </section>
 </div>
 <div id="app" class="shell hidden">
   <aside class="side">
@@ -86,7 +98,7 @@ const SUPABASE_KEY='sb_publishable_oLH40soAxtYbrmqFEptTkA_7gRZAVpW';
 const OWNER_EMAIL='ahmarmanzoor321@gmail.com';
 const db=createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const $=id=>document.getElementById(id);
-let user=null, overview=null, managers=[], tasks=[], hospitals=[], audit=[], page='overview';
+let user=null, overview=null, managers=[], tasks=[], hospitals=[], audit=[], page='overview', pendingFactorId=null, pendingChallengeId=null, pendingMfaSetup=false;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=v=>v?new Date(v).toLocaleString():'—';
 function message(id,text,error=false){const el=$(id);el.textContent=text;el.classList.remove('hidden','error','success');el.classList.add(error?'error':'success');}
@@ -102,16 +114,49 @@ async function startOwnerSetup(email,password){
  if(error)throw error;
  if(!data.session){message('authMsg','Account registration started. Check the owner email for the confirmation link, then return here and sign in to finish initial setup.');return;}
  user=data.user;
- const result=await rpc('platform_admin_bootstrap');
- if(!result?.ok)throw new Error('Initial Super Admin setup did not complete.');
- await loadConsole();
+ if(await ensureMfa()) await finishAdminLogin();
 }
 async function signIn(email,password){
  const {data,error}=await db.auth.signInWithPassword({email:email.trim(),password});
  if(error)throw error;
  user=data.user;
- try{await rpc('platform_admin_bootstrap')}catch(e){/* Existing manager/admin accounts continue to the role check below. */}
+ if(await ensureMfa()) await finishAdminLogin();
+}
+async function ensureMfa(){
+ const {data,error}=await db.auth.mfa.listFactors();if(error)throw error;
+ const factor=(data.totp||[]).find(f=>f.status==='verified');
+ const {data:assurance,error:assuranceError}=await db.auth.mfa.getAuthenticatorAssuranceLevel();if(assuranceError)throw assuranceError;
+ if(assurance?.currentLevel==='aal2')return true;
+ pendingMfaSetup=!factor;
+ if(factor){pendingFactorId=factor.id;}
+ else{
+  const {data:enrolled,error:enrollError}=await db.auth.mfa.enroll({factorType:'totp',friendlyName:'BloodLink Platform Administrator'});
+  if(enrollError)throw enrollError;
+  pendingFactorId=enrolled.id;
+  $('mfaQr').src=enrolled.totp.qr_code;
+  $('mfaSecret').textContent=enrolled.totp.secret;
+  $('mfaSetupDetails').classList.remove('hidden');
+ }
+ const {data:challenge,error:challengeError}=await db.auth.mfa.challenge({factorId:pendingFactorId});
+ if(challengeError)throw challengeError;
+ pendingChallengeId=challenge.id;
+ $('auth').querySelector('.auth-card').classList.add('hidden');
+ $('mfaPanel').classList.remove('hidden');
+ $('mfaCode').value='';
+ $('mfaMsg').classList.add('hidden');
+ return false;
+}
+async function finishAdminLogin(){
+ try{await rpc('platform_admin_bootstrap')}catch(e){/* Existing platform admins proceed to the role check. */}
  await loadConsole();
+}
+async function verifyMfa(code){
+ if(!pendingFactorId||!pendingChallengeId)throw new Error('Authenticator challenge expired. Sign in again.');
+ const {error}=await db.auth.mfa.challengeAndVerify({factorId:pendingFactorId,challengeId:pendingChallengeId,code:code.trim()});
+ if(error)throw error;
+ $('mfaPanel').classList.add('hidden');$('auth').querySelector('.auth-card').classList.remove('hidden');
+ $('mfaSetupDetails').classList.add('hidden');pendingChallengeId=null;pendingMfaSetup=false;
+ await finishAdminLogin();
 }
 async function loadConsole(){
  const {data:{session},error}=await db.auth.getSession();if(error)throw error;
@@ -161,6 +206,8 @@ async function loadAudit(compact){
 $('showLogin').onclick=()=>setAuthMode(false);$('showSetup').onclick=()=>setAuthMode(true);
 $('loginForm').onsubmit=async e=>{e.preventDefault();clearMessage('authMsg');try{await signIn($('loginEmail').value,$('loginPassword').value)}catch(err){fail(err,'authMsg')}};
 $('setupForm').onsubmit=async e=>{e.preventDefault();clearMessage('authMsg');try{await startOwnerSetup($('setupEmail').value,$('setupPassword').value)}catch(err){fail(err,'authMsg')}};
+$('mfaForm').onsubmit=async e=>{e.preventDefault();clearMessage('mfaMsg');try{await verifyMfa($('mfaCode').value)}catch(err){fail(err,'mfaMsg')}};
+$('mfaCancel').onclick=async()=>{await db.auth.signOut();user=null;pendingFactorId=null;pendingChallengeId=null;$('mfaPanel').classList.add('hidden');$('auth').querySelector('.auth-card').classList.remove('hidden');showAuth();};
 $('resetPassword').onclick=async()=>{const email=$('loginEmail').value.trim();if(!email){message('authMsg','Enter your email first, then request a reset. ',true);return;}try{const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error)throw error;message('authMsg','If the account exists, a password-reset email has been sent.');}catch(e){fail(e,'authMsg')}};
 $('signout').onclick=async()=>{await db.auth.signOut();user=null;showAuth();setAuthMode(false)};
 $('nav').onclick=async e=>{const b=e.target.closest('[data-page]');if(!b)return;try{await renderPage(b.dataset.page)}catch(err){fail(err)}};
@@ -170,8 +217,8 @@ $('tasksTable').onchange=async e=>{const s=e.target.closest('[data-task-status]'
 $('managersTable').onclick=async e=>{const b=e.target.closest('[data-remove-manager]');if(!b)return;if(!confirm('Remove this manager role? This cannot be undone.'))return;try{await rpc('platform_admin_remove_manager',{p_user_id:b.dataset.removeManager});message('appMsg','Manager role removed.');await loadManagers();overview=await rpc('platform_admin_overview')}catch(err){fail(err)}};
 $('hospitalsTable').onclick=async e=>{const b=e.target.closest('[data-review-hospital]');if(!b)return;const id=b.dataset.reviewHospital;try{const status=$('hospitalsTable').querySelector('[data-hospital-status="'+id+'"]').value;const notes=$('hospitalsTable').querySelector('[data-hospital-note="'+id+'"]').value;await rpc('platform_admin_review_hospital',{p_hospital_id:id,p_status:status,p_notes:notes});message('appMsg','Hospital review saved and audited.');await loadHospitals();overview=await rpc('platform_admin_overview')}catch(err){fail(err)}};
 $('refreshTasks').onclick=loadTasks;$('refreshManagers')?.addEventListener('click',loadManagers);$('refreshHospitals').onclick=loadHospitals;$('refreshAudit').onclick=()=>loadAudit(true);$('refreshFullAudit').onclick=()=>loadAudit(false);
-db.auth.onAuthStateChange((_event,session)=>{user=session?.user||null;setTimeout(()=>{if(user)loadConsole().catch(e=>fail(e));else showAuth()},0)});
-try{const {data,error}=await db.auth.getSession();if(error)throw error;if(data.session){user=data.session.user;await loadConsole()}else showAuth()}catch(e){showAuth();fail(e,'authMsg')}
+db.auth.onAuthStateChange((_event,session)=>{user=session?.user||null;setTimeout(()=>{if(!user){showAuth();$('mfaPanel').classList.add('hidden');$('auth').querySelector('.auth-card').classList.remove('hidden')}},0)});
+try{const {data,error}=await db.auth.getSession();if(error)throw error;if(data.session){user=data.session.user;if(await ensureMfa())await finishAdminLogin()}else showAuth()}catch(e){showAuth();fail(e,'authMsg')}
 </script>
 </body>
 </html>
