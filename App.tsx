@@ -374,11 +374,11 @@ export default function App() {
               <View style={[styles.content, { flex: 1, justifyContent: 'center' }]}>
                 <Text style={styles.sectionTitle}>BloodLink Health</Text>
                 <Text style={styles.muted}>Open the complete personal health and hospital workspace.</Text>
-                <PrimaryButton label="Open Health workspace" onPress={() => Linking.openURL('https://ahmiiraj123.github.io/BloodLink/health.html')} />
+                <PrimaryButton label="Open Health workspace" onPress={() => Linking.openURL('https://ahmiiraj123.github.io/BloodLink/')} />
               </View>
             ) : (
               <WebView
-                source={{ uri: 'https://ahmiiraj123.github.io/BloodLink/health.html' }}
+                source={{ uri: 'https://ahmiiraj123.github.io/BloodLink/' }}
                 startInLoadingState
                 renderLoading={() => <View style={styles.loading}><ActivityIndicator size="large" color="#C9293B" /></View>}
                 onShouldStartLoadWithRequest={(request) => {
