@@ -48,7 +48,7 @@ function btn(label,action,cls=''){return '<button class="btn '+cls+'" data-actio
 function empty(t){return '<div class="empty">'+esc(t)+'</div>'}
 function card(title,sub,body='',actions=''){return '<div class="card"><div class="grow"><h3>'+esc(title)+'</h3><div class="muted">'+esc(sub||'')+'</div>'+body+'</div>'+actions+'</div>'}
 function mapUrl(lat,lon){return 'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(lat+','+lon)}
-async function sendEmails(){try{const {data:{session}}=await db.auth.getSession();if(!session)return;await fetch(SB_URL+'/functions/v1/bloodlink-email-dispatcher',{method:'POST',headers:{'Authorization':'Bearer '+session.access_token,'apikey':SB_KEY,'Content-Type':'application/json'},body:JSON.stringify({limit:10})})}catch(e){console.warn('Email dispatcher unavailable',e)}}
+async function sendEmails(){try{const {data:{session}}=await db.auth.getSession();if(!session)return false;const result=await fetch(SB_URL+'/functions/v1/bloodlink-email-dispatcher',{method:'POST',headers:{'Authorization':'Bearer '+session.access_token,'apikey':SB_KEY,'Content-Type':'application/json'},body:JSON.stringify({limit:10})});return result.ok}catch(e){console.warn('Email dispatcher unavailable',e);return false}}
 async function loadAccount(){
  const {data:{session}}=await db.auth.getSession();user=session?.user||null;
  if(!user){showAuth();return}
@@ -75,40 +75,83 @@ async function renderPage(){
 }
 async function renderUser(v){
  if(page==='Overview'){
-  const [{data:ap},{data:enc},{data:allergies},{data:meds},{data:notifs}] = await Promise.all([
+  const overviewResults = await Promise.all([
    db.from('appointments').select('id,status,booking_reference,created_at').eq('patient_id',user.id).order('created_at',{ascending:false}).limit(5),
    db.from('patient_encounters').select('id,visit_at,reason,diagnosis,hospital_id').eq('patient_id',user.id).order('visit_at',{ascending:false}).limit(1),
    db.from('patient_allergies').select('id').eq('patient_id',user.id).eq('status','active'),
    db.from('patient_medications').select('id').eq('patient_id',user.id).eq('status','current'),
    db.from('app_notifications').select('id').eq('user_id',user.id).is('read_at',null)
   ]);
+  if(overviewResults.some(r=>r.error))throw Error('Some health information could not be loaded. Retry this section; missing results do not mean no records.');
+  const [{data:ap},{data:enc},{data:allergies},{data:meds},{data:notifs}]=overviewResults;
   v.innerHTML='<div class="grid three"><div class="stat"><strong>'+(ap?.length||0)+'</strong><span>Recent appointments</span></div><div class="stat"><strong>'+(allergies?.length||0)+'</strong><span>Active allergies</span></div><div class="stat"><strong>'+(notifs?.length||0)+'</strong><span>Unread notifications</span></div></div><div class="panel"><h2>Last hospital visit</h2>'+(enc?.length?'<div class="card"><div class="grow"><h3>'+esc(enc[0].reason)+'</h3><div class="muted">'+dateTime(enc[0].visit_at)+' · '+esc(enc[0].diagnosis||'No diagnosis recorded')+'</div></div></div>':'<p class="muted">No hospital visits recorded yet. A visit appears here when a participating hospital records an encounter.</p>')+'</div><div class="panel"><h2>Upcoming and recent appointments</h2>'+((ap||[]).map(a=>card(a.booking_reference,dateTime(a.created_at)+' · '+a.status)).join('')||empty('No appointments yet.'))+'</div><div class="notice">Medical information you enter yourself is labelled patient-reported until verified by a healthcare professional. This prototype is not an emergency service.</div>';
  }else if(page==='My profile'){
   const p=profile||{};v.innerHTML='<div class="panel"><h2>My profile</h2><p class="muted">Your blood group is locked after clinician verification. For a correction, request a review from your hospital.</p><form id="profileForm">'+field('Full name','pName','Full name').replace('value="','value="'+esc(p.display_name||'')+'"')+field('Area / postcode','pArea','Area or postcode')+field('Phone','pPhone','Phone number','tel')+'<label class="field">Blood group<select id="pBlood"><option value="">Not entered</option>'+['A+','A-','B+','B-','AB+','AB-','O+','O-'].map(g=>'<option '+(p.blood_group===g?'selected':'')+'>'+g+'</option>').join('')+'</select></label><div class="notice">Verification: '+(p.blood_group_verified?'Verified by a healthcare professional':'Not verified')+' · Account: '+esc(p.activation_status||'pending')+'</div><label class="field">Donor visibility<select id="pVisibility"><option value="hidden">Hidden</option><option value="hospitals_only">Hospitals only</option><option value="all_users">All users</option></select></label><label class="field"><input type="checkbox" id="pAvailable" style="width:auto"> I am currently available to donate</label><button class="btn primary">Save profile</button></form></div>';
   $('pName').value=p.display_name||'';$('pArea').value=p.area||'';$('pPhone').value=p.contact_phone||'';$('pVisibility').value=p.donor_visibility||'hidden';$('pAvailable').checked=!!p.is_available;
   $('profileForm').onsubmit=async e=>{e.preventDefault();try{const group=$('pBlood').value||null;if(p.blood_group_verified&&group!==p.blood_group)throw Error('Your verified blood group cannot be changed here. Ask your hospital to review a correction.');const payload={display_name:$('pName').value.trim(),area:$('pArea').value.trim(),contact_phone:$('pPhone').value.trim()||null,donor_visibility:$('pVisibility').value,is_available:$('pAvailable').checked,contact_opt_in:$('pVisibility').value!=='hidden'};let q=await db.from('profiles').update(payload).eq('id',user.id);if(q.error)throw q.error;if(!p.blood_group_verified&&group!==p.blood_group){q=await db.from('profiles').update({blood_group:group,blood_group_verified:false}).eq('id',user.id);if(q.error)throw q.error}toast('Profile saved');await loadAccount()}catch(err){toast(err.message,true)}};
  }else if(page==='Health record'){
-  const [{data:c},{data:a},{data:m},{data:e},{data:t}]=await Promise.all([
+  const recordResults=await Promise.all([
    db.from('patient_conditions').select('*').eq('patient_id',user.id).order('created_at',{ascending:false}),
    db.from('patient_allergies').select('*').eq('patient_id',user.id).order('created_at',{ascending:false}),
    db.from('patient_medications').select('*').eq('patient_id',user.id).order('created_at',{ascending:false}),
    db.from('patient_encounters').select('*').eq('patient_id',user.id).order('visit_at',{ascending:false}),
    db.from('patient_test_results').select('*').eq('patient_id',user.id).order('reported_at',{ascending:false})
   ]);
+  if(recordResults.some(r=>r.error))throw Error('The health record could not be loaded. Retry this section; missing results do not mean no records.');
+  const [{data:c},{data:a},{data:m},{data:e},{data:t}]=recordResults;
   v.innerHTML='<div class="grid"><div class="panel"><h2>Conditions</h2><form id="condForm">'+field('Condition','cName','e.g. asthma')+textarea('Details','cDetails')+'<button class="btn primary">Add condition</button></form>'+((c||[]).map(x=>card(x.condition_name,x.status+' · '+x.source_type,x.details?'<p class="muted">'+esc(x.details)+'</p>':'')).join('')||empty('No conditions recorded.'))+'</div><div class="panel"><h2>Allergies</h2><form id="allergyForm">'+field('Substance','aName','e.g. penicillin')+field('Reaction','aReaction','Reaction')+'<label class="field">Severity<select id="aSeverity"><option>unknown</option><option>mild</option><option>moderate</option><option>severe</option></select></label><button class="btn primary">Add allergy</button></form>'+((a||[]).map(x=>card(x.substance,x.severity+' · '+x.status,x.reaction||'')).join('')||empty('No allergies recorded.'))+'</div><div class="panel"><h2>Medicines</h2><form id="medForm">'+field('Medicine name','mName','Medicine')+field('Dose','mDose','Dose')+field('Frequency','mFreq','e.g. twice daily')+textarea('Instructions','mInstructions')+'<button class="btn primary">Add medicine</button></form>'+((m||[]).map(x=>card(x.medicine_name,[x.dose,x.frequency,x.status].filter(Boolean).join(' · '),x.instructions||'')).join('')||empty('No medicines recorded.'))+'</div><div class="panel"><h2>Hospital visits</h2>'+((e||[]).map(x=>card(x.reason,dateTime(x.visit_at)+' · '+(x.diagnosis||'Assessment not recorded'),'<p class="muted">'+esc([x.assessment,x.treatment_plan,x.follow_up,x.discharge_summary].filter(Boolean).join(' · '))+'</p>')).join('')||empty('No visits yet.'))+'</div><div class="panel"><h2>Test results</h2>'+((t||[]).map(x=>card(x.test_name,dateTime(x.reported_at)+' · '+x.status,[x.result_text,x.result_value,x.result_unit,x.reference_range].filter(Boolean).join(' · '))).join('')||empty('No test results recorded.'))+'</div></div><div class="notice">Entries you add are labelled patient-reported and are not a substitute for clinical diagnosis. Clinical records are attributed to their source.</div>';
   $('condForm').onsubmit=e=>insertRecord(e,'patient_conditions',{patient_id:user.id,condition_name:$('cName').value.trim(),details:$('cDetails').value,source_type:'patient_reported'});
   $('allergyForm').onsubmit=e=>insertRecord(e,'patient_allergies',{patient_id:user.id,substance:$('aName').value.trim(),reaction:$('aReaction').value,severity:$('aSeverity').value,source_type:'patient_reported'});
   $('medForm').onsubmit=e=>insertRecord(e,'patient_medications',{patient_id:user.id,medicine_name:$('mName').value.trim(),dose:$('mDose').value,frequency:$('mFreq').value,instructions:$('mInstructions').value,source_type:'patient_reported'});
  }else if(page==='Appointments'){
-  await getHospitals();const {data:my}=await db.from('appointments').select('*').eq('patient_id',user.id).order('created_at',{ascending:false});
-  const {data:s}=await db.from('appointment_slots').select('*').eq('is_open',true).gt('starts_at',new Date().toISOString()).order('starts_at').limit(100);
-  const ds=await db.from('hospital_doctors').select('id,full_name,specialty,hospital_id').eq('status','active');doctors=ds.data||[];
-  const available=(s||[]).filter(slot=>{const doc=doctors.find(d=>d.id===slot.doctor_id);return doc&&activeHospitals.some(h=>h.id===slot.hospital_id)&&slot.starts_at});
-  v.innerHTML='<div class="panel"><h2>Book an appointment</h2><p class="muted">Choose any active hospital and approved doctor. A slot is reserved immediately while the hospital reviews your booking.</p><form id="bookForm"><label class="field">Hospital<select id="bHospital" required><option value="">Choose hospital</option>'+activeHospitals.map(h=>'<option value="'+h.id+'">'+esc(h.name)+' · '+esc(h.area)+'</option>').join('')+'</select></label><label class="field">Doctor and specialty<select id="bDoctor" required><option value="">Choose doctor</option></select></label><label class="field">Available time slot<select id="bSlot" required><option value="">Choose a slot</option></select></label>'+field('Reason for appointment','bReason','What do you need help with?')+textarea('Additional notes (optional)','bNotes')+'<button class="btn primary">Request appointment</button></form></div><div class="panel"><h2>My appointments</h2>'+((my||[]).map(a=>{const sl=(s||[]).find(z=>z.id===a.slot_id);return card(a.booking_reference,dateTime(sl?.starts_at)+' · '+a.status,'<p class="muted">'+esc(a.reason)+' · '+esc(activeHospitals.find(h=>h.id===a.hospital_id)?.name||'Hospital')+'</p>',a.status==='pending'||a.status==='approved'?btn('Cancel','cancel-'+a.id,'danger'):'' )}).join('')||empty('No appointments yet.'))+'</div>';
-  const updateDoctors=()=>{const hid=$('bHospital').value;const d=doctors.filter(x=>x.hospital_id===hid);$('bDoctor').innerHTML='<option value="">Choose doctor</option>'+d.map(x=>'<option value="'+x.id+'">'+esc(x.full_name)+' — '+esc(x.specialty)+'</option>').join('');updateSlots()};
-  const updateSlots=()=>{const hid=$('bHospital').value,did=$('bDoctor').value;const list=available.filter(x=>x.hospital_id===hid&&x.doctor_id===did);$('bSlot').innerHTML='<option value="">Choose a slot</option>'+list.map(x=>{const booked=(my||[]).filter(a=>a.slot_id===x.id&&['pending','approved'].includes(a.status)).length;return '<option value="'+x.id+'">'+dateTime(x.starts_at)+' ('+Math.max(0,x.capacity-booked)+' places left)</option>'}).join('')};
-  $('bHospital').onchange=updateDoctors;$('bDoctor').onchange=updateSlots;
-  $('bookForm').onsubmit=async e=>{e.preventDefault();try{const {error}=await db.rpc('book_appointment',{p_slot_id:$('bSlot').value,p_reason:$('bReason').value.trim(),p_patient_notes:$('bNotes').value});if(error)throw error;await sendEmails();toast('Appointment requested. Check your email and notifications.');await renderPage()}catch(err){toast(err.message,true)}};
+  await getHospitals();
+  const history=await db.from('appointments').select('*,appointment_slots(starts_at)').eq('patient_id',user.id).order('created_at',{ascending:false});
+  if(history.error)throw Error('Could not load your appointments. Please retry.');
+  const my=history.data||[];
+  const linkedHospital=activeHospitals.find(h=>h.id===profile?.linked_hospital_id)||null;
+
+
+
+  v.innerHTML='<div class="panel"><h2>Book an appointment</h2><p class="muted">Appointments can only be requested at your linked hospital. Availability is confirmed when you submit.</p><form id="bookForm"><label class="field">Hospital<select id="bHospital" required disabled><option value="">No active linked hospital</option>'+(linkedHospital?[linkedHospital]:[]).map(h=>'<option value="'+h.id+'">'+esc(h.name)+' · '+esc(h.area)+'</option>').join('')+'</select></label><label class="field">Doctor and specialty<select id="bDoctor" required><option value="">Choose doctor</option></select></label><label class="field">Requested time slot<select id="bSlot" required disabled><option value="">Choose a slot</option></select></label>'+field('Reason for appointment','bReason','What do you need help with?')+textarea('Additional notes (optional)','bNotes')+'<p id="bSlotMessage" role="status" aria-live="polite">Choose a hospital and doctor.</p>'+'<button class="btn primary">Request appointment</button></form></div><div class="panel"><h2>My appointments</h2>'+((my||[]).map(a=>{const sl=a.appointment_slots;return card(a.booking_reference,(sl?.starts_at?dateTime(sl.starts_at):'Appointment time unavailable')+' · '+a.status,'<p class="muted">'+esc(a.reason)+' · '+esc(activeHospitals.find(h=>h.id===a.hospital_id)?.name||'Hospital')+'</p>',a.status==='pending'||a.status==='approved'?btn('Cancel','cancel-'+a.id,'danger'):'' )}).join('')||empty('No appointments yet.'))+'</div>';
+  const hospitalSelect=$('bHospital'),doctorSelect=$('bDoctor'),slotSelect=$('bSlot'),slotMessage=$('bSlotMessage');
+  const getPages=async make=>{const rows=[];for(let start=0;;start+=100){const r=await make().range(start,start+99);if(r.error)throw r.error;rows.push(...(r.data||[]));if((r.data||[]).length<100)return rows;}};
+  let requestNumber=0;
+  const updateDoctors=async()=>{
+   const request=++requestNumber,hid=hospitalSelect.value;
+   doctorSelect.innerHTML='<option value="">Choose doctor</option>';doctorSelect.disabled=true;
+   slotSelect.innerHTML='<option value="">Choose a slot</option>';slotSelect.disabled=true;
+   slotMessage.textContent=hid?'Loading doctors…':'Choose a hospital and doctor.';
+   if(!hid)return;
+   try{
+    const list=await getPages(()=>db.from('hospital_doctors').select('id,full_name,specialty').eq('hospital_id',hid).eq('status','active').order('full_name').order('id'));
+    if(request!==requestNumber||!doctorSelect.isConnected)return;
+    for(const d of list)doctorSelect.add(new Option(d.full_name+(d.specialty?' — '+d.specialty:''),d.id));
+    doctorSelect.disabled=!list.length;
+    slotMessage.textContent=list.length?'Choose a doctor.':'No approved doctors are listed for this hospital.';
+   }catch{if(request===requestNumber&&slotMessage.isConnected)slotMessage.textContent='Could not load doctors. Reselect the hospital to retry.';}
+  };
+  const updateSlots=async()=>{
+   const request=++requestNumber,hid=hospitalSelect.value,did=doctorSelect.value;
+   slotSelect.innerHTML='<option value="">Choose a slot</option>';slotSelect.disabled=true;
+   slotMessage.textContent=did?'Loading times…':'Choose a doctor.';
+   if(!hid||!did)return;
+   
+   try{
+    const list=await getPages(()=>db.rpc('get_available_appointment_slots').eq('hospital_id',hid).eq('doctor_id',did).order('starts_at').order('id'));
+    if(request!==requestNumber||!slotSelect.isConnected)return;
+    for(const row of list){const n=row.available_count;const o=new Option(dateTime(row.starts_at)+(n===0?' — Full':Number.isInteger(n)?' — '+n+' left':''),row.id);o.disabled=n===0;slotSelect.add(o);}
+    const hasTime=list.some(row=>row.available_count!==0);
+    slotSelect.disabled=!hasTime;
+    slotMessage.textContent=hasTime?'Availability is confirmed when you submit.':(list.length?'All listed times are full.':'No upcoming times are listed for this doctor.');
+   }catch{if(request===requestNumber&&slotMessage.isConnected)slotMessage.textContent='Could not load times. Reselect the doctor to retry.';}
+  };
+  $('bDoctor').onchange=updateSlots;
+  if(linkedHospital){hospitalSelect.value=linkedHospital.id;void updateDoctors();}
+  else{
+   slotMessage.textContent='Link to an approved hospital and wait for the link to be active before booking. Your existing appointment history remains available.';
+   $('bookForm').querySelector('button[type="submit"],button').disabled=true;
+  }
+  $('bookForm').onsubmit=async e=>{e.preventDefault();if(!linkedHospital||slotSelect.disabled||!slotSelect.value)return;try{const {error}=await db.rpc('book_appointment',{p_slot_id:$('bSlot').value,p_reason:$('bReason').value.trim(),p_patient_notes:$('bNotes').value});if(error)throw error;const dispatcherOK=await sendEmails();toast(dispatcherOK?'Appointment requested. Track it under My appointments.':'Appointment requested. Email was not confirmed; track it under My appointments.');await renderPage()}catch(err){toast(err.message,true)}};
   document.querySelectorAll('[data-action^="cancel-"]').forEach(b=>b.onclick=async()=>{try{const {error}=await db.rpc('decide_appointment',{p_appointment_id:b.dataset.action.slice(7),p_decision:'cancelled',p_note:'Cancelled by patient'});if(error)throw error;await sendEmails();toast('Appointment cancelled');await renderPage()}catch(err){toast(err.message,true)}});
  }else if(page==='Find hospitals'){
   const hs=await getHospitals();v.innerHTML='<div class="panel"><h2>Hospitals near me</h2><p class="muted">Allow location access to calculate distance. Your location is used for this search only.</p>'+btn('Use my location','locate','primary')+'<div id="hospitalList">'+hs.map(h=>hospitalCard(h)).join('')+'</div></div>';
