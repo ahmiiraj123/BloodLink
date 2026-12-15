@@ -10,7 +10,7 @@
 </style>
 </head>
 <body><div class="app">
-<header class="top"><div class="brand"><div class="logo">+</div><div>BloodLink Health<div class="muted" style="font-size:11px">Your health, connected</div></div></div><div class="inline"><span id="who" class="muted"></span><button id="signout" class="btn small hide">Sign out</button></div></header>
+<header class="top"><div class="brand"><div class="logo">+</div><div>BloodLink Health<div class="muted" style="font-size:11px">Your health, connected</div></div></div><div class="inline"><a class="btn small" href="doctor.html">Doctor workspace</a><span id="who" class="muted"></span><button id="signout" class="btn small hide">Sign out</button></div></header>
 <main class="main">
 <div id="toast" class="toast"></div>
 <section id="auth">
@@ -108,7 +108,7 @@ async function renderUser(v){
   const history=await db.from('appointments').select('*,appointment_slots(starts_at)').eq('patient_id',user.id).order('created_at',{ascending:false});
   if(history.error)throw Error('Could not load your appointments. Please retry.');
   const my=history.data||[];
-  const linkedHospital=activeHospitals.find(h=>h.id===profile?.linked_hospital_id)||null;
+  const linkedHospital=profile?.activation_status==='active'?(activeHospitals.find(h=>h.id===profile?.linked_hospital_id)||null):null;
 
 
 
@@ -137,12 +137,19 @@ async function renderUser(v){
    if(!hid||!did)return;
    
    try{
-    const list=await getPages(()=>db.rpc('get_available_appointment_slots').eq('hospital_id',hid).eq('doctor_id',did).order('starts_at').order('id'));
+    const list=[];let cursor=null;
+    for(let i=0;i<3;i++){
+      const result=await db.rpc('list_available_appointment_slots',{p_hospital_id:hid,p_doctor_id:did,p_start_after:cursor?.starts_at||null,p_after_id:cursor?.id||null,p_limit:50});
+      if(result.error)throw result.error;
+      const rows=result.data||[];list.push(...rows);
+      if(rows.length<50)break;
+      cursor=rows[rows.length-1];
+    }
     if(request!==requestNumber||!slotSelect.isConnected)return;
     for(const row of list){const n=row.available_count;const o=new Option(dateTime(row.starts_at)+(n===0?' — Full':Number.isInteger(n)?' — '+n+' left':''),row.id);o.disabled=n===0;slotSelect.add(o);}
     const hasTime=list.some(row=>row.available_count!==0);
     slotSelect.disabled=!hasTime;
-    slotMessage.textContent=hasTime?'Availability is confirmed when you submit.':(list.length?'All listed times are full.':'No upcoming times are listed for this doctor.');
+    slotMessage.textContent=hasTime?(list.length>=150?'Showing the next 150 times. Availability is confirmed when you submit.':'Availability is confirmed when you submit.'):(list.length?'All listed times are full.':'No upcoming times are listed for this doctor.');
    }catch{if(request===requestNumber&&slotMessage.isConnected)slotMessage.textContent='Could not load times. Reselect the doctor to retry.';}
   };
   $('bDoctor').onchange=updateSlots;
@@ -151,7 +158,8 @@ async function renderUser(v){
    slotMessage.textContent='Link to an approved hospital and wait for the link to be active before booking. Your existing appointment history remains available.';
    $('bookForm').querySelector('button[type="submit"],button').disabled=true;
   }
-  $('bookForm').onsubmit=async e=>{e.preventDefault();if(!linkedHospital||slotSelect.disabled||!slotSelect.value)return;try{const {error}=await db.rpc('book_appointment',{p_slot_id:$('bSlot').value,p_reason:$('bReason').value.trim(),p_patient_notes:$('bNotes').value});if(error)throw error;const dispatcherOK=await sendEmails();toast(dispatcherOK?'Appointment requested. Track it under My appointments.':'Appointment requested. Email was not confirmed; track it under My appointments.');await renderPage()}catch(err){toast(err.message,true)}};
+  let submittingAppointment=false;
+  $('bookForm').onsubmit=async e=>{e.preventDefault();if(submittingAppointment||!linkedHospital||slotSelect.disabled||!slotSelect.value)return;submittingAppointment=true;const button=e.currentTarget.querySelector('button');if(button)button.disabled=true;try{const {error}=await db.rpc('book_appointment',{p_slot_id:$('bSlot').value,p_reason:$('bReason').value.trim(),p_patient_notes:$('bNotes').value});if(error)throw error;const dispatcherOK=await sendEmails();toast(dispatcherOK?'Appointment requested. Track it under My appointments.':'Appointment requested. Email was not confirmed; track it under My appointments.');await renderPage()}catch(err){toast(err.message,true);if(slotSelect.isConnected)await updateSlots();}finally{submittingAppointment=false;if(button?.isConnected)button.disabled=false}};
   document.querySelectorAll('[data-action^="cancel-"]').forEach(b=>b.onclick=async()=>{try{const {error}=await db.rpc('decide_appointment',{p_appointment_id:b.dataset.action.slice(7),p_decision:'cancelled',p_note:'Cancelled by patient'});if(error)throw error;await sendEmails();toast('Appointment cancelled');await renderPage()}catch(err){toast(err.message,true)}});
  }else if(page==='Find hospitals'){
   const hs=await getHospitals();v.innerHTML='<div class="panel"><h2>Hospitals near me</h2><p class="muted">Allow location access to calculate distance. Your location is used for this search only.</p>'+btn('Use my location','locate','primary')+'<div id="hospitalList">'+hs.map(h=>hospitalCard(h)).join('')+'</div></div>';
@@ -190,6 +198,38 @@ async function renderHospital(v){
  }else if(page==='Doctors & slots'){
   const [{data:d},{data:s}]=await Promise.all([db.from('hospital_doctors').select('*').eq('hospital_id',hid).order('created_at',{ascending:false}),db.from('appointment_slots').select('*').eq('hospital_id',hid).order('starts_at')]);doctors=d||[];slots=s||[];
   v.innerHTML='<div class="grid"><div class="panel"><h2>Add a doctor</h2><p class="muted">Doctor records belong to your hospital. The platform admin must approve them before they can be booked.</p><form id="doctorForm">'+field('Doctor full name','dName')+field('Specialisation','dSpec')+field('Professional registration number','dReg','Registration reference')+'<label class="field">Working days<select id="dDays"><option value="1,2,3,4,5">Monday–Friday</option><option value="1,2,3,4,5,6">Monday–Saturday</option><option value="0,1,2,3,4,5,6">Every day</option></select></label>'+field('Start time','dStart','09:00','time')+field('End time','dEnd','17:00','time')+'<button class="btn primary">Submit doctor for admin approval</button></form></div><div class="panel"><h2>Create appointment slots</h2><form id="slotForm"><label class="field">Doctor<select id="sDoctor" required><option value="">Choose approved doctor</option>'+doctors.filter(d=>d.status==='active').map(d=>'<option value="'+d.id+'">'+esc(d.full_name)+' · '+esc(d.specialty)+'</option>').join('')+'</select></label>'+field('Date','sDate','','date')+field('First slot time','sStart','09:00','time')+field('Last slot start time','sEnd','16:00','time')+field('Slot duration (minutes)','sDuration','30','number')+field('Capacity per slot','sCapacity','1','number')+'<button class="btn primary">Generate slots</button></form><p class="muted small">Each generated time is a separate slot. Capacity is per doctor and per time, not shared across all doctors.</p></div></div><div class="panel"><h2>Doctors</h2>'+((doctors||[]).map(d=>card(d.full_name,d.specialty+' · '+d.status,'<p class="muted">Registration: '+esc(d.professional_registration_number||'Not supplied')+' · Days: '+esc((d.working_days||[]).join(', '))+' · Hours: '+esc(JSON.stringify(d.working_hours||{}))+'</p>')).join('')||empty('No doctors added yet.'))+'</div><div class="panel"><h2>Upcoming slots</h2>'+((slots||[]).filter(s=>new Date(s.starts_at)>new Date()).map(s=>{const d=doctors.find(x=>x.id===s.doctor_id);return card(d?.full_name||'Doctor',dateTime(s.starts_at)+' · capacity '+s.capacity+' · '+(s.is_open?'Open':'Closed'),'',btn(s.is_open?'Close slot':'Open slot','slot-'+s.id))}).join('')||empty('No upcoming slots.'))+'</div>';
+  if(doctors.some(d=>d.status==='active')){
+   const panel=document.createElement('section');panel.className='panel';
+   panel.innerHTML='<h2>Manage doctor schedules</h2><p class="muted">Changes affect new bookings only. Existing appointments stay on the schedule.</p><form id="hospitalSchedule"><label class="field">Doctor<select id="hschedDoctor" required></select></label><fieldset><legend>Working days</legend><div id="hschedDays"></div></fieldset><div class="grid">'+field('From','hschedStart','09:00','time')+field('Until','hschedEnd','17:00','time')+'</div><label class="field"><input id="hschedPaused" type="checkbox"> Pause new bookings</label><button class="btn primary" type="submit">Save schedule</button><p id="hschedNotice" role="status" aria-live="polite"></p></form>';
+   v.append(panel);
+   const sd=$('hschedDoctor'),days=$('hschedDays'),notice=$('hschedNotice');
+   for(const d of doctors.filter(d=>d.status==='active'))sd.add(new Option(d.full_name,d.id));
+   for(const [dayIndex,dayName] of [[1,'Mon'],[2,'Tue'],[3,'Wed'],[4,'Thu'],[5,'Fri'],[6,'Sat'],[0,'Sun']]){
+    const l=document.createElement('label'),box=document.createElement('input');l.style.marginRight='0.7rem';box.type='checkbox';box.value=dayIndex;l.append(box,document.createTextNode(dayName));days.append(l);
+   }
+   const sel=()=>doctors.find(d=>d.id===sd.value&&d.hospital_id===hid&&d.status==='active');
+   function hydrateHospitalSchedule(){const d=sel();if(!d)return;
+    $('hschedStart').value=d.working_hours?.start||'09:00';$('hschedEnd').value=d.working_hours?.end||'17:00';
+    $('hschedPaused').checked=d.accepting_appointments===false;
+    for(const x of days.querySelectorAll('input'))x.checked=(d.working_days||[]).map(Number).includes(Number(x.value));
+    notice.textContent='';
+   }
+   sd.onchange=hydrateHospitalSchedule;hydrateHospitalSchedule();
+   $('hospitalSchedule').onsubmit=async e=>{
+    e.preventDefault();
+    const d=sel();if(!d||!sd.isConnected)return;
+    const dayValues=[...days.querySelectorAll('input:checked')].map(x=>Number(x.value)),start=$('hschedStart').value,end=$('hschedEnd').value;
+    if(!dayValues.length||!/^\d{2}:\d{2}$/.test(start)||!/^\d{2}:\d{2}$/.test(end)||start>=end){notice.textContent='Choose at least one day and an end time after the start.';return;}
+    const button=e.currentTarget.querySelector('button');if(button.disabled)return;
+    const payload={working_days:dayValues,working_hours:{...(d.working_hours||{}),start,end},accepting_appointments:!$('hschedPaused').checked,self_schedule_set:true,updated_at:new Date().toISOString()};
+    button.disabled=true;sd.disabled=true;notice.textContent='Saving schedule…';
+    try{const r=await db.from('hospital_doctors').update(payload).eq('id',d.id).eq('hospital_id',hid).eq('status','active').select('id').maybeSingle();
+     if(r.error||r.data?.id!==d.id)throw r.error||Error('Not confirmed');
+     Object.assign(d,payload);if(notice.isConnected)notice.textContent='Schedule saved. Existing appointments were not changed.';
+    }catch{if(notice.isConnected)notice.textContent='Schedule could not be saved. Reload before trying again.';}
+    finally{button.disabled=false;sd.disabled=false;}
+   };
+  }
   $('doctorForm').onsubmit=async e=>{e.preventDefault();try{const {error}=await db.from('hospital_doctors').insert({hospital_id:hid,full_name:$('dName').value.trim(),specialty:$('dSpec').value.trim(),professional_registration_number:$('dReg').value.trim()||null,working_days:$('dDays').value.split(',').map(Number),working_hours:{start:$('dStart').value||'09:00',end:$('dEnd').value||'17:00'},created_by:user.id,status:'pending_review'});if(error)throw error;toast('Doctor submitted for admin approval');await renderPage()}catch(err){toast(err.message,true)}};
   $('slotForm').onsubmit=async e=>{e.preventDefault();try{const did=$('sDoctor').value;const start=$('sStart').value,end=$('sEnd').value,duration=Number($('sDuration').value),cap=Number($('sCapacity').value);if(!did||!$('sDate').value||!start||!end||duration<5||cap<1)throw Error('Complete all slot fields');let cur=new Date($('sDate').value+'T'+start+':00'),last=new Date($('sDate').value+'T'+end+':00');if(last<=cur)throw Error('Last slot start must be after first slot start');const rows=[];while(cur<=last&&rows.length<100){const fin=new Date(cur.getTime()+duration*60000);rows.push({hospital_id:hid,doctor_id:did,starts_at:cur.toISOString(),ends_at:fin.toISOString(),capacity:cap,created_by:user.id,is_open:true});cur=new Date(cur.getTime()+duration*60000)}const {error}=await db.from('appointment_slots').insert(rows);if(error)throw error;toast(rows.length+' slots created');await renderPage()}catch(err){toast(err.message,true)}};
   document.querySelectorAll('[data-action^="slot-"]').forEach(b=>b.onclick=async()=>{const s=slots.find(x=>x.id===b.dataset.action.slice(5));const {error}=await db.from('appointment_slots').update({is_open:!s.is_open}).eq('id',s.id);if(error)toast(error.message,true);else{toast('Slot updated');await renderPage()}});

@@ -45,3 +45,10 @@ Native push delivery still depends on Expo/EAS project configuration and valid i
 This is a development prototype, not a clinically validated electronic health record. Do not enter real patient data until the project has undergone a UK GDPR/Data Protection Act review, clinical safety review, threat modelling, backup/restore testing, retention policy implementation, incident response planning and appropriate healthcare interoperability assessment.
 
 Clinical records distinguish patient-reported information from clinician-recorded or imported information. The platform should not be represented as an NHS-connected record system unless the required agreements and technical integrations have actually been completed.
+
+## Doctor and appointments preview
+- In **Platform administration → Hospital review**, a Super Admin with MFA verifies the doctor’s registration, reviews the application, then links a confirmed user ID from **Users**. A doctor's professional identity is not self-editable.
+- The doctor signs in through the Health workspace and opens **Doctor workspace**. Only their linked appointments, booking references and scheduled times appear. No patient clinical history is included in this view.
+- The doctor can update their own bio, working days, hours and whether they accept new bookings. Hospital staff can manage the active schedule in **Doctors & slots**. A change blocks new bookings outside availability and leaves existing appointments unchanged.
+- An active patient can request an appointment only at their linked active hospital. Displayed capacity is based on the database slot and doctor-day limits. Booking is confirmed by the server, not by the displayed count.
+- Use only synthetic patient and staff profiles in this preview. Native builds, physical-device push, clinical data deployment and live email delivery are not certified by this preview.

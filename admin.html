@@ -89,6 +89,7 @@
       </section>
       <section id="page-hospitals" class="hidden">
         <div class="panel"><div class="row between"><h2>Hospital applications</h2><button class="btn" id="refreshHospitals">Refresh</button></div><p class="muted">Approval changes are recorded in the platform audit trail.</p><div id="hospitalsTable" class="table-wrap"><div class="empty">Loading…</div></div></div>
+<div id="doctorReviewPanel" class="panel hidden"><div class="row between"><h2>Doctor verification &amp; account access</h2><button id="refreshDoctorReviews" type="button" class="btn">Refresh</button></div><p class="muted">Verify clinical registration independently. Link only the doctor’s verified BloodLink account ID from Users.</p><p id="doctorReviewStatus" role="status" aria-live="polite"></p><div id="doctorReviewsTable" class="table-wrap"></div></div>
       </section>
       <section id="page-audit" class="hidden"><div class="panel"><div class="row between"><h2>Administrative audit trail</h2><button class="btn" id="refreshFullAudit">Refresh</button></div><div id="auditTable" class="table-wrap"><div class="empty">Loading…</div></div></div></section>
       <footer class="statusline" style="padding:20px 0">BloodLink Platform Console · Use only for authorised platform operations.</footer>
@@ -178,6 +179,7 @@ async function loadConsole(){
  $('mUsers').textContent=overview.users??'—';$('mPending').textContent=overview.hospitals_pending??'—';$('mActive').textContent=overview.hospitals_active??'—';$('mTasks').textContent=overview.open_tasks??'—';
  $('taskForm').classList.toggle('hidden',!overview.permissions?.['tasks.manage']&&overview.role!=='super_admin');
  $('managerForm').classList.toggle('hidden',overview.role!=='super_admin');
+ $('doctorReviewPanel').classList.toggle('hidden',overview.role!=='super_admin');
  await renderPage(page);
 }
 async function renderPage(which){
@@ -190,9 +192,51 @@ async function renderPage(which){
  if(which==='tasks'){await loadTasks();if(overview.role==='super_admin')await loadManagers(true)}
  if(which==='users')await loadUsers();
  if(which==='managers'&&overview.role==='super_admin')await loadManagers();
- if(which==='hospitals')await loadHospitals();
+ if(which==='hospitals'){await loadHospitals();if(overview.role==='super_admin')await loadDoctorReviews();}
  if(which==='audit')await loadAudit(false);
 }
+const docUuid=s=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(s||'');
+let doctorReviewBusy=false;
+async function loadDoctorReviews(){
+ if(overview?.role!=='super_admin')return;
+ const status=$('doctorReviewStatus');status.textContent='Loading doctors…';
+ try{
+  const rows=await rpc('platform_list_doctor_reviews',{p_limit:100})||[];
+  if(overview?.role!=='super_admin')return;
+  $('doctorReviewsTable').innerHTML=table(['Doctor','Hospital','Status','Actions'],rows.map(x=>{
+   const id=esc(x.doctor_id),state=x.doctor_status;
+   const action=(n,t)=>'<button type="button" class="btn small" data-doc-id="'+id+'" data-doc-next="'+n+'">'+t+'</button>';
+   const controls=((state==='pending_review'||state==='suspended')&&x.hospital_status==='active'?action('active','Approve'):'')+
+    (state==='pending_review'?action('rejected','Reject'):'')+(state==='active'?action('suspended','Suspend'):'');
+   const link=state==='active'?'<form data-doctor-link="'+id+'"><label for="doctor-link-'+id+'">Verified account ID</label><input id="doctor-link-'+id+'" name="account" maxlength="36" autocomplete="off" required value="'+esc(x.linked_user_id||'')+'"><button class="btn small">Link account</button></form>':'';
+   return '<tr><td><strong>'+esc(x.doctor_name)+'</strong><div>'+esc(x.specialty)+'</div><small>Registration: '+esc(x.registration_reference||'Not supplied')+'</small></td><td>'+esc(x.hospital_name)+'</td><td>'+esc(state)+'</td><td>'+controls+link+(x.linked_user_id?action('unlink','Unlink account'):'')+'</td></tr>';
+  }));
+  status.textContent=rows.length===100?'Showing the first 100 doctors; pending reviews appear first.':'';
+ }catch{status.textContent='Could not load doctor reviews.';$('doctorReviewsTable').replaceChildren();}
+}
+async function saveDoctorReview(name,args,label){
+ if(doctorReviewBusy||overview?.role!=='super_admin')return;
+ doctorReviewBusy=true;const status=$('doctorReviewStatus');status.textContent='Saving…';
+ try{if(await rpc(name,args)!==true)throw Error('Unconfirmed');await loadDoctorReviews();status.textContent=label;}
+ catch(e){status.textContent=e?.code==='22023'?e.message:'Could not confirm the change. Refresh to check before retrying.';}
+ finally{doctorReviewBusy=false;}
+}
+$('refreshDoctorReviews').addEventListener('click',loadDoctorReviews);
+$('doctorReviewsTable').addEventListener('click',e=>{
+ const b=e.target.closest('button[data-doc-next]');if(!b||!docUuid(b.dataset.docId)||doctorReviewBusy||overview?.role!=='super_admin')return;
+ const id=b.dataset.docId,next=b.dataset.docNext;
+ if(next==='unlink'){if(confirm('Remove this account’s doctor workspace access?'))void saveDoctorReview('set_doctor_account_binding',{p_doctor_id:id,p_doctor_user_id:null},'Doctor account unlinked.');return;}
+ const labels={active:'Approve this verified doctor?',rejected:'Reject this doctor application?',suspended:'Suspend this doctor? Existing appointments are not cancelled.'};
+ if(labels[next]&&confirm(labels[next]))void saveDoctorReview('platform_review_doctor',{p_doctor_id:id,p_next_status:next},'Review saved.');
+});
+$('doctorReviewsTable').addEventListener('submit',e=>{
+ const f=e.target;if(!f.matches('[data-doctor-link]'))return;e.preventDefault();
+ if(doctorReviewBusy||overview?.role!=='super_admin')return;
+ const id=f.dataset.doctorLink,account=String(new FormData(f).get('account')||'').trim();
+ if(!docUuid(id)||!docUuid(account)){$('doctorReviewStatus').textContent='Enter the verified account ID shown in Users.';return;}
+ if(confirm('Link this doctor’s workspace to the verified account '+account+'?'))
+  void saveDoctorReview('set_doctor_account_binding',{p_doctor_id:id,p_doctor_user_id:account},'Doctor account linked.');
+});
 function table(headers,rows){if(!rows.length)return '<div class="empty">Nothing to show yet.</div>';return '<table><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>'}
 async function loadManagers(silent=false){
  try{managers=await rpc('platform_admin_list_managers')||[];const options=['<option value="">Unassigned</option>',...managers.map(m=>'<option value="'+esc(m.user_id)+'">'+esc(m.email)+'</option>')];$('taskAssignee').innerHTML=options.join('');
@@ -210,7 +254,7 @@ async function loadUsers(){
    const status=u.activation_status||'incomplete';
    const canChange=!!u.display_name&&!u.is_platform_admin;
    const next=status==='suspended'?'active':'suspended';
-   return '<tr><td><strong>'+esc(u.display_name||'Profile not completed')+'</strong><div class="muted">'+esc(u.email||'—')+'</div>'+(u.is_platform_admin?'<span class="pill">Platform administrator</span>':'')+'</td><td><span class="pill '+(status==='active'?'good':status==='suspended'?'bad':'warn')+'">'+esc(status.replace('_',' '))+'</span></td><td>'+esc(date(u.created_at))+'</td><td><button class="btn small '+(next==='suspended'?'danger':'primary')+'" data-user-status="'+esc(u.user_id)+'" data-next-status="'+esc(next)+'" '+(!canChange?'disabled':'')+'>'+ (u.is_platform_admin?'Manage via platform roles':!canChange?'Profile incomplete':next==='suspended'?'Suspend profile':'Reactivate profile') +'</button></td></tr>';
+   return '<tr><td><strong>'+esc(u.display_name||'Profile not completed')+'</strong><div class="muted">'+esc(u.email||'—')+'</div>'+(overview?.role==='super_admin'?'<div class="muted"><small>Account ID: '+esc(u.user_id)+'</small></div>':'')+(u.is_platform_admin?'<span class="pill">Platform administrator</span>':'')+'</td><td><span class="pill '+(status==='active'?'good':status==='suspended'?'bad':'warn')+'">'+esc(status.replace('_',' '))+'</span></td><td>'+esc(date(u.created_at))+'</td><td><button class="btn small '+(next==='suspended'?'danger':'primary')+'" data-user-status="'+esc(u.user_id)+'" data-next-status="'+esc(next)+'" '+(!canChange?'disabled':'')+'>'+ (u.is_platform_admin?'Manage via platform roles':!canChange?'Profile incomplete':next==='suspended'?'Suspend profile':'Reactivate profile') +'</button></td></tr>';
   }));
  }catch(e){fail(e)}
 }
