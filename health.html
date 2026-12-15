@@ -10,7 +10,7 @@
 </style>
 </head>
 <body><div class="app">
-<header class="top"><div class="brand"><div class="logo">+</div><div>BloodLink Health<div class="muted" style="font-size:11px">Your health, connected</div></div></div><div class="inline"><a class="btn small" href="doctor.html">Doctor workspace</a><span id="who" class="muted"></span><button id="signout" class="btn small hide">Sign out</button></div></header>
+<header class="top"><div class="brand"><div class="logo">+</div><div>BloodLink Health<div class="muted" style="font-size:11px">Your health, connected</div></div></div><div class="inline"><a id="doctorWorkspace" class="btn small hide" href="doctor.html">Doctor workspace</a><span id="who" class="muted"></span><button id="signout" class="btn small hide">Sign out</button></div></header>
 <main class="main">
 <div id="toast" class="toast"></div>
 <section id="auth">
@@ -20,9 +20,7 @@
    <form id="authForm"><label class="field">Full name<input id="authName" autocomplete="name" required></label><label class="field">Email<input id="authEmail" type="email" autocomplete="email" required></label><label class="field">Password<input id="authPassword" type="password" minlength="8" autocomplete="new-password" required></label><button class="btn primary" type="submit">Create user account</button><button class="btn" type="button" id="toggleLogin">I already have an account</button></form>
    <p class="muted small">Email confirmation may be required before you can sign in. Use a unique password.</p>
   </div>
-  <div class="panel"><h2>Register a hospital</h2><p class="muted">Hospital applications need a real location and admin approval before hospital features are enabled.</p>
-   <form id="hospitalSignup"><label class="field">Hospital name<input id="hsName" required></label><label class="field">Address<input id="hsAddress" required></label><div class="formrow"><div><label class="field">Postcode<input id="hsPostcode" required></label></div><div><label class="field">Contact phone<input id="hsPhone" type="tel" required></label></div></div><div class="formrow"><div><label class="field">Official email<input id="hsEmail" type="email" required></label></div><div><label class="field">Area / city<input id="hsArea" required></label></div></div><label class="field">Your role at the hospital<input id="hsRole" placeholder="e.g. Hospital administrator" required></label><div class="inline"><button class="btn" type="button" id="getLocation">Use my current GPS location</button><span id="locationStatus" class="muted small">Location not captured</span></div><input id="hsLat" type="hidden"><input id="hsLon" type="hidden"><button class="btn primary" type="submit">Submit hospital application</button><p class="muted small">If you're off-site, create a user account, sign in and complete hospital registration when you can supply the location. No hospital dashboard until admin approval.</p></form>
-  </div>
+   <div id="hospitalApplicationIntro" class="panel hide"><h2>Hospital application</h2><p>Sign in first to apply. Staff tools are available only after approval.</p></div>
  </div>
 </section>
 <section id="workspace" class="hide">
@@ -38,6 +36,9 @@ const SB_KEY='sb_publishable_oLH40soAxtYbrmqFEptTkA_7gRZAVpW';
 
 const db=createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const $=id=>document.getElementById(id);
+const applying=new URLSearchParams(location.search).get('apply')==='hospital';
+let accountRead=0,application=null,openedApplication=false;
+$('hospitalApplicationIntro').classList.toggle('hide',!applying);
 let user=null, profile=null, role='basic_user', hospital=null, page='Overview', loginMode=false, doctors=[], slots=[], appointments=[], activeHospitals=[];
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateTime=v=>v?new Date(v).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}):'—';
@@ -49,21 +50,44 @@ function empty(t){return '<div class="empty">'+esc(t)+'</div>'}
 function card(title,sub,body='',actions=''){return '<div class="card"><div class="grow"><h3>'+esc(title)+'</h3><div class="muted">'+esc(sub||'')+'</div>'+body+'</div>'+actions+'</div>'}
 function mapUrl(lat,lon){return 'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(lat+','+lon)}
 async function sendEmails(){try{const {data:{session}}=await db.auth.getSession();if(!session)return false;const result=await fetch(SB_URL+'/functions/v1/bloodlink-email-dispatcher',{method:'POST',headers:{'Authorization':'Bearer '+session.access_token,'apikey':SB_KEY,'Content-Type':'application/json'},body:JSON.stringify({limit:10})});return result.ok}catch(e){console.warn('Email dispatcher unavailable',e);return false}}
+function healthView(role,hospitalRow,doctorProfiles,applying){
+ const admin=role==='admin';
+ const hospital=!admin&&hospitalRow?.status==='active'?hospitalRow:null;
+ const tabs=admin?['Overview','Users','Hospitals','Doctors','Settings','Notifications']:hospital?['Overview','Hospital profile','Doctors & slots','Appointments','Patient records','Notifications']:['Overview','My profile','Health record','Appointments','Find hospitals','Share records','Blood donation','Notifications'];
+ if(!admin&&!hospital&&applying)tabs.push('Register hospital');
+ return {admin,hospital,tabs,doctorAccess:Array.isArray(doctorProfiles)&&doctorProfiles.length>0};
+}
 async function loadAccount(){
- const {data:{session}}=await db.auth.getSession();user=session?.user||null;
- if(!user){showAuth();return}
- const {data:p}=await db.from('profiles').select('*').eq('id',user.id).maybeSingle();profile=p;
- const {data:r}=await db.from('user_roles').select('role').eq('user_id',user.id).maybeSingle();role=r?.role||'basic_user';
- const {data:hs}=await db.from('hospitals').select('*').eq('created_by',user.id).maybeSingle();hospital=hs||null;
+ const request=++accountRead;
+ const {data:{session}}=await db.auth.getSession();
+ if(request!==accountRead)return;
+ const current=session?.user;
+ if(!current){showAuth();return}
+ const [p,r,hs,doc]=await Promise.all([
+  db.from('profiles').select('*').eq('id',current.id).maybeSingle(),
+  db.from('user_roles').select('role').eq('user_id',current.id).maybeSingle(),
+  db.from('hospitals').select('*').eq('created_by',current.id).maybeSingle(),
+  db.rpc('list_my_doctor_profiles').then(x=>x,()=>({data:[]}))
+ ]);
+ if(request!==accountRead)return;
+ user=current;profile=p.data;role=r.data?.role||'basic_user';
+ const view=healthView(role,hs.data,doc.error?[]:doc.data,applying);
+ hospital=view.hospital;application=applying&&!hospital?hs.data:null;
+ $('doctorWorkspace').classList.toggle('hide',!view.doctorAccess);
  $('auth').classList.add('hide');$('workspace').classList.remove('hide');$('signout').classList.remove('hide');$('who').textContent=user.email||'';
  $('greeting').textContent='Welcome'+(profile?.display_name?' '+profile.display_name.split(' ')[0]:'');
- $('roleLabel').textContent=role==='admin'?'PLATFORM ADMIN':hospital?'HOSPITAL WORKSPACE':'PERSONAL HEALTH';
- $('roleDescription').textContent=role==='admin'?'Manage verification, platform settings and safety.':hospital?'Hospital status: '+hospital.status+'. Manage clinicians, appointments and authorised patient records.':'Your health records, appointments, and privacy settings in one place.';
- const tabs=role==='admin'?['Overview','Users','Hospitals','Doctors','Settings','Notifications']:hospital?['Overview','Hospital profile','Doctors & slots','Appointments','Patient records','Notifications']:['Overview','My profile','Health record','Appointments','Find hospitals','Share records','Register hospital','Blood donation','Notifications'];
- $('nav').innerHTML=tabs.map(t=>'<button class="'+(t===page?'active':'')+'" data-page="'+esc(t)+'">'+esc(t)+'</button>').join('');
+ $('roleLabel').textContent=view.admin?'PLATFORM ADMIN':hospital?'HOSPITAL WORKSPACE':'PERSONAL HEALTH';
+ $('roleDescription').textContent=view.admin?'Manage verification, platform settings and safety.':hospital?'Manage clinicians, appointments and authorised patient records.':'Your health records, appointments, and privacy settings in one place.';
+ if(!view.tabs.includes(page))page='Overview';
+ if(view.tabs.includes('Register hospital')&&page==='Overview'&&!openedApplication){page='Register hospital';openedApplication=true;}
+ $('nav').innerHTML=view.tabs.map(t=>'<button class="'+(t===page?'active':'')+'" data-page="'+esc(t)+'">'+esc(t)+'</button>').join('');
  renderPage();
 }
-function showAuth(){$('auth').classList.remove('hide');$('workspace').classList.add('hide');$('signout').classList.add('hide');$('who').textContent=''}
+function showAuth(){
+ ++accountRead;user=null;profile=null;role='basic_user';hospital=null;application=null;openedApplication=false;page='Overview';
+ $('doctorWorkspace').classList.add('hide');$('view').replaceChildren();$('nav').replaceChildren();
+ $('auth').classList.remove('hide');$('workspace').classList.add('hide');$('signout').classList.add('hide');$('who').textContent='';
+}
 async function getHospitals(){const {data,error}=await db.from('hospitals').select('id,name,address,postcode,area,latitude,longitude,phone,email,status').eq('status','active').order('name');if(error)throw error;activeHospitals=data||[];return activeHospitals}
 async function renderPage(){
  const v=$('view');v.innerHTML='<div class="empty">Loading…</div>';
@@ -169,12 +193,13 @@ async function renderUser(v){
   v.innerHTML='<div class="panel"><h2>Share my health record</h2><p class="muted">Grant a hospital time-limited access to selected categories. You can revoke access later.</p><form id="shareForm"><label class="field">Hospital<select id="shareHospital" required><option value="">Choose hospital</option>'+hs.map(h=>'<option value="'+h.id+'">'+esc(h.name)+'</option>').join('')+'</select></label><div class="field">Information to share</div>'+['summary','conditions','allergies','medications','encounters','test_results'].map(x=>'<label style="display:block;margin:8px 0"><input type="checkbox" class="scope" value="'+x+'" style="width:auto"> '+x.replace('_',' ')+'</label>').join('')+'<label class="field">Access duration<select id="shareDays"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></label><button class="btn primary">Grant access</button></form></div><div class="panel"><h2>Current and previous sharing</h2>'+((shares||[]).map(s=>card(hs.find(h=>h.id===s.hospital_id)?.name||'Hospital',s.revoked_at?'Revoked':s.expires_at<Date.now()?'Expired':'Expires '+dateTime(s.expires_at),'<p class="muted">'+esc(s.scopes.join(', '))+'</p>',!s.revoked_at?btn('Revoke','revoke-'+s.id,'danger'):'')).join('')||empty('You have not shared records yet.'))+'</div>';
   $('shareForm').onsubmit=async e=>{e.preventDefault();try{const scopes=[...document.querySelectorAll('.scope:checked')].map(x=>x.value);const {error}=await db.rpc('grant_health_record_share',{p_hospital_id:$('shareHospital').value,p_scopes:scopes,p_days:Number($('shareDays').value)});if(error)throw error;toast('Health record access granted');await renderPage()}catch(err){toast(err.message,true)}};
   document.querySelectorAll('[data-action^="revoke-"]').forEach(b=>b.onclick=async()=>{try{const {error}=await db.rpc('revoke_health_record_share',{p_share_id:b.dataset.action.slice(7)});if(error)throw error;toast('Access revoked');await renderPage()}catch(err){toast(err.message,true)}});
- }else if(page==='Register hospital'){
+ }else if(page==='Register hospital'&&applying){
+  if(application){v.innerHTML='<div class="panel"><h2>Hospital application</h2><p>Status: '+esc(application.status)+'</p><p>Hospital staff tools remain unavailable until approval.</p></div>';return;}
   v.innerHTML='<div class="panel"><h2>Register a hospital</h2><p class="muted">Hospital applications remain pending until an administrator verifies the organisation and its location. If you are off-site, you may submit without GPS and add coordinates later.</p><form id="hospitalRegister">'+field('Hospital name','rhName')+field('Address','rhAddress')+'<div class="formrow"><div>'+field('Postcode','rhPostcode')+'</div><div>'+field('Area / city','rhArea')+'</div></div><div class="formrow"><div>'+field('Contact phone','rhPhone','Phone','tel')+'</div><div>'+field('Official email','rhEmail','Email','email')+'</div></div>'+field('Your role','rhRole','e.g. Hospital administrator')+'<div class="inline">'+btn('Capture GPS location','rhLocation')+'<span id="rhLocationStatus" class="muted small">Location not supplied</span></div><input id="rhLat" type="hidden"><input id="rhLon" type="hidden"><button class="btn primary">Submit application</button></form></div>';
   $('rhLocation').onclick=()=>{if(!navigator.geolocation){toast('GPS not supported',true);return}navigator.geolocation.getCurrentPosition(p=>{$('rhLat').value=p.coords.latitude;$('rhLon').value=p.coords.longitude;$('rhLocationStatus').textContent='GPS captured';},()=>toast('Location permission denied. You can submit without it and add it later.',true),{enableHighAccuracy:true,timeout:12000})};
   $('hospitalRegister').onsubmit=async e=>{e.preventDefault();try{const lat=$('rhLat').value,lon=$('rhLon').value;const {error}=await db.from('hospitals').insert({name:$('rhName').value.trim(),address:$('rhAddress').value.trim(),postcode:$('rhPostcode').value.trim(),area:$('rhArea').value.trim(),phone:$('rhPhone').value.trim(),email:$('rhEmail').value.trim(),latitude:lat?Number(lat):null,longitude:lon?Number(lon):null,status:'pending_review',created_by:user.id,verification_notes:lat?'GPS supplied; pending admin verification':'Pending location; applicant must supply GPS coordinates before approval. Applicant role: '+$('rhRole').value.trim()});if(error)throw error;toast('Hospital application submitted. '+(lat?'Waiting for admin approval.':'Pending location; add GPS coordinates before approval.'));await loadAccount()}catch(err){toast(err.message,true)}};
  }else if(page==='Blood donation'){
-  const {data:donors}=await db.from('profiles').select('id,display_name,blood_group,area,blood_group_verified,is_available,donor_visibility').eq('is_available',true).eq('blood_group_verified',true).neq('donor_visibility','hidden').limit(50);
+  const {data:donors}=await db.from('profiles').select('id,display_name,blood_group,area,blood_group_verified,is_available,donor_visibility').eq('is_available',true).eq('blood_group_verified',true).eq('donor_visibility','all_users').limit(50);
   const {data:requests}=await db.from('blood_requests').select('*').eq('status','approved').order('created_at',{ascending:false}).limit(50);
   v.innerHTML='<div class="panel"><h2>Eligible donors</h2>'+((donors||[]).map(d=>card(d.display_name,d.blood_group+' · '+d.area+' · verified')).join('')||empty('No eligible donors currently visible.'))+'</div><div class="panel"><h2>Active blood requests</h2>'+((requests||[]).map(r=>card(r.hospital_name||r.area,r.blood_group+' · '+dateTime(r.created_at),r.details||'')).join('')||empty('No active requests.'))+'</div><div class="notice">Blood donation is voluntary. This feature coordinates donation and does not sell blood. Real clinical decisions belong to healthcare professionals.</div>';
  }else if(page==='Notifications'){
@@ -267,14 +292,12 @@ async function renderAdmin(v){
   const {data:n}=await db.from('app_notifications').select('*').order('created_at',{ascending:false}).limit(100);v.innerHTML='<div class="panel"><h2>Recent notifications</h2>'+((n||[]).map(x=>card(x.title,dateTime(x.created_at),x.body)).join('')||empty('No notifications.'))+'</div>';
  }
 }
-$('authForm').onsubmit=async e=>{e.preventDefault();try{const email=$('authEmail').value.trim(),password=$('authPassword').value;if(loginMode){const {error}=await db.auth.signInWithPassword({email,password});if(error)throw error;toast('Signed in');await loadAccount()}else{const {data,error}=await db.auth.signUp({email,password,options:{data:{display_name:$('authName').value.trim()},emailRedirectTo:location.origin+location.pathname}});if(error)throw error;if(data.session){toast('Account created');await loadAccount()}else toast('Account created. Check your email to confirm, then sign in.')} }catch(err){toast(err.message,true)}};
+$('authForm').onsubmit=async e=>{e.preventDefault();try{const email=$('authEmail').value.trim(),password=$('authPassword').value;if(loginMode){const {error}=await db.auth.signInWithPassword({email,password});if(error)throw error;toast('Signed in');await loadAccount()}else{const {data,error}=await db.auth.signUp({email,password,options:{data:{display_name:$('authName').value.trim()},emailRedirectTo:location.origin+location.pathname+(applying?'?apply=hospital':'')}});if(error)throw error;if(data.session){toast('Account created');await loadAccount()}else toast('Account created. Check your email to confirm, then sign in.')} }catch(err){toast(err.message,true)}};
 $('toggleLogin').onclick=()=>{loginMode=!loginMode;$('authTitle').textContent=loginMode?'Log in':'Sign up as a user';$('authName').parentElement.classList.toggle('hide',loginMode);$('authName').required=!loginMode;$('authPassword').autocomplete=loginMode?'current-password':'new-password';$('authForm').querySelector('button[type=submit]').textContent=loginMode?'Log in':'Create user account';$('toggleLogin').textContent=loginMode?'Create a new user account':'I already have an account'};
-$('getLocation').onclick=()=>{if(!navigator.geolocation){toast('GPS is not available in this browser',true);return}navigator.geolocation.getCurrentPosition(p=>{$('hsLat').value=p.coords.latitude;$('hsLon').value=p.coords.longitude;$('locationStatus').textContent='Location captured';toast('Hospital coordinates captured')},()=>{$('locationStatus').textContent='Location not supplied';toast('Location permission denied. Submit later from the hospital or provide location after sign-in.',true)},{enableHighAccuracy:true,timeout:12000})};
-$('hospitalSignup').onsubmit=async e=>{e.preventDefault();try{if(!user){toast('Create a normal user account and sign in first, then submit the hospital application.',true);return}const lat=$('hsLat').value,lon=$('hsLon').value;const {error}=await db.from('hospitals').insert({name:$('hsName').value.trim(),address:$('hsAddress').value.trim(),postcode:$('hsPostcode').value.trim(),area:$('hsArea').value.trim(),phone:$('hsPhone').value.trim(),email:$('hsEmail').value.trim(),latitude:lat?Number(lat):null,longitude:lon?Number(lon):null,status:'pending_review',created_by:user.id,verification_notes:(lat?'GPS supplied; pending admin verification':'Pending location; applicant must supply GPS coordinates before approval')+'. Applicant role: '+$('hsRole').value.trim()});if(error)throw error;toast('Hospital application submitted. '+(lat?'Waiting for admin approval.':'Pending location; add GPS coordinates before approval.'));await loadAccount()}catch(err){toast(err.message,true)}};
 $('signout').onclick=async()=>{await db.auth.signOut();user=null;hospital=null;showAuth();toast('Signed out')};
 $('nav').onclick=e=>{const b=e.target.closest('[data-page]');if(!b)return;page=b.dataset.page;loadAccount()};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!b)return;const a=b.dataset.action;if(a==='locate')return;});
-db.auth.onAuthStateChange((_event,session)=>{user=session?.user||null;setTimeout(()=>loadAccount(),0)});
+db.auth.onAuthStateChange((_event,session)=>{if(!session){showAuth();return}if(user?.id!==session.user.id)showAuth();setTimeout(()=>loadAccount(),0)});
 loadAccount();
 </script>
 </body></html>
