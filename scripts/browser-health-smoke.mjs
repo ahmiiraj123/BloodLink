@@ -24,6 +24,8 @@ const patient=id(1), staff=id(2), clinician=id(3), hospitalApplicant=id(12);
 const future=new Date(Date.now()+48*3600000).toISOString();
 const now=new Date().toISOString();
 const directory=[{id:hospitalId,name:'Fictional Juniper Hospital',status:'active',address:'Test Street',postcode:'TEST',area:'Sandbox',created_by:staff,latitude:51.59,longitude:0.07,location_status:'verified'}];
+// A second, fictional verified hospital is confined to this mock directory.
+directory.push({id:id(42),name:'Fictional Training North Hospital',status:'active',address:'QA-only Example Street',postcode:'QA2',area:'Training North',created_by:id(43),latitude:51.61,longitude:0.1,location_status:'verified'});
 const profiles=[
  {id:patient,display_name:'Fictional Patient',area:'Sandbox',activation_status:'pending_verification',donor_visibility:'hidden'},
  {id:staff,display_name:'Fictional Hospital Manager',area:'Sandbox'},
@@ -202,6 +204,9 @@ try{
  await p.locator('#nearbyArea').fill('Sandbox');await p.getByRole('button',{name:'Find by area'}).click();
  const directions=await p.getByRole('link',{name:'Get directions'}).getAttribute('href');
  assert.equal(new URL(directions).searchParams.get('origin'),null);
+ await p.locator('#nearbyArea').fill('Training North');await p.getByRole('button',{name:'Find by area'}).click();
+ await p.getByRole('heading',{name:'Fictional Training North Hospital',exact:true}).waitFor();
+ await p.locator('#nearbyArea').fill('Sandbox');await p.getByRole('button',{name:'Find by area'}).click();
  await p.locator('#linkHospital').selectOption(hospitalId);await p.getByRole('button',{name:'Request link'}).click();await visible(p,'Waiting for hospital review');
  console.log('PASS mobile patient registration, profile, role navigation and link request');
  const h=await make(1280);await signIn(h,'staff@bloodlink.invalid');await noOverflow(h);
