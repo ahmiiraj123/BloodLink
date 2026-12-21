@@ -7,7 +7,7 @@ on:
       - '*.html'
       - 'bloodlink-*.css'
       - 'doctor-workspace.js'
-      - 'bloodlink-auth.mjs'
+      - 'bloodlink-*.mjs'
       - '.github/workflows/bloodlink-pages.yml'
   workflow_dispatch:
 
@@ -31,7 +31,7 @@ jobs:
       - name: Stage public web assets only
         run: |
           mkdir -p _site
-          cp index.html reset.html health.html doctor.html admin.html doctor-workspace.js bloodlink-auth.mjs bloodlink-*.css _site/
+          cp index.html reset.html health.html doctor.html admin.html doctor-workspace.js bloodlink-*.mjs bloodlink-*.css _site/
       - name: Upload static site
         uses: actions/upload-pages-artifact@v3
         with:

@@ -8,7 +8,7 @@ const require = createRequire(process.env.BL_TEST_DEPS ? resolve(process.env.BL_
 const {chromium} = require('playwright');
 const umd = await readFile(resolve(dirname(require.resolve('@supabase/supabase-js/package.json')), 'dist/umd/supabase.js'), 'utf8');
 const root = new URL('../',import.meta.url);
-const files = new Set(['index.html','health.html','doctor.html','doctor-workspace.js','admin.html','bloodlink-health.css','bloodlink-home.css','bloodlink-staff.css','bloodlink-auth.mjs','reset.html']);
+const files = new Set(['index.html','health.html','doctor.html','doctor-workspace.js','admin.html','bloodlink-health.css','bloodlink-home.css','bloodlink-staff.css','bloodlink-auth.mjs','reset.html','bloodlink-nearby.mjs']);
 const types = {html:'text/html',js:'text/javascript',mjs:'text/javascript',css:'text/css'};
 const server=createServer(async (req,res)=>{
  const path=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
@@ -20,17 +20,17 @@ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
 const origin='http://127.0.0.1:'+server.address().port;
 const id=(n)=>'b10d1100-1200-4100-8100-'+String(n).padStart(12,'0');
 const hospitalId=id(4), doctorId=id(5), slot=id(6), aptId=id(7), linkId=id(8), shareId=id(9);
-const patient=id(1), staff=id(2), clinician=id(3);
+const patient=id(1), staff=id(2), clinician=id(3), hospitalApplicant=id(12);
 const future=new Date(Date.now()+48*3600000).toISOString();
 const now=new Date().toISOString();
-const directory=[{id:hospitalId,name:'Fictional Juniper Hospital',status:'active',address:'Test Street',postcode:'TEST',area:'Sandbox',created_by:staff,latitude:51.59,longitude:0.07}];
+const directory=[{id:hospitalId,name:'Fictional Juniper Hospital',status:'active',address:'Test Street',postcode:'TEST',area:'Sandbox',created_by:staff,latitude:51.59,longitude:0.07,location_status:'verified'}];
 const profiles=[
  {id:patient,display_name:'Fictional Patient',area:'Sandbox',activation_status:'pending_verification',donor_visibility:'hidden'},
  {id:staff,display_name:'Fictional Hospital Manager',area:'Sandbox'},
  {id:clinician,display_name:'Fictional Clinician',area:'Sandbox'}
 ];
 const cards=[{id:doctorId,hospital_id:hospitalId,full_name:'Dr Fictional Rowan',specialty:'Demo clinic',status:'active'}];
-const state={bloodRequests:[{request_number:2201,blood_group:'O+',area:'Sandbox',status:'pending_review',review_hospital_id:hospitalId,hospital_id:hospitalId,created_at:now}],accounts:new Map([['staff@bloodlink.invalid',staff],['doctor@bloodlink.invalid',clinician]]),profiles,doctorProfile:{doctor_id:doctorId,doctor_name:cards[0].full_name,hospital_name:directory[0].name},links:[],appointments:[],conditions:[],shares:[],notifications:[],writes:[],unexpected:[]};
+const state={setup:new Map(),bloodRequests:[{request_number:2201,blood_group:'O+',area:'Sandbox',status:'pending_review',review_hospital_id:hospitalId,hospital_id:hospitalId,created_at:now}],accounts:new Map([['staff@bloodlink.invalid',staff],['doctor@bloodlink.invalid',clinician],['applicant@bloodlink.invalid',hospitalApplicant]]),profiles,doctorProfile:{doctor_id:doctorId,doctor_name:cards[0].full_name,hospital_id:hospitalId,hospital_name:directory[0].name},links:[],appointments:[],conditions:[],shares:[],notifications:[],writes:[],unexpected:[]};
 const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
 const token=uid=>b64({alg:'HS256',typ:'JWT'})+'.'+b64({sub:uid,exp:Math.floor(Date.now()/1000)+3600})+'.fixture';
 const account=(uid,email)=>({id:uid,email,aud:'authenticated',role:'authenticated',user_metadata:{},app_metadata:{provider:'email'},created_at:now,confirmed_at:now});
@@ -74,6 +74,11 @@ try{
    if(p==='/functions/v1/bloodlink-email-dispatcher'){await fail('No mail transport in this exercise');return;}
    const name=p.split('/').pop();
    if(p.startsWith('/rest/v1/rpc/')){
+    if(name==='list_donor_applications'&&uid===clinician){assert.equal(body.p_hospital_id,hospitalId);await reply([{user_id:patient,display_name:'Fictional Patient',status:'pending_review',identity_verified:true}]);return;}
+    if(name==='review_donor_application'&&uid===clinician){assert.equal(body.p_blood_group,'O+');assert.equal(body.p_identity_verified,false);assert.equal(body.p_user_id,patient);state.clinicalReview=true;await reply(true);return;}
+    if(name==='list_my_doctor_invites'){await reply([]);return;}
+    if(name==='my_bloodlink_onboarding'){await reply({complete:state.setup.has(uid)});return;}
+    if(name==='complete_my_bloodlink_onboarding'&&uid===patient){assert.equal(body.p_username,'fixture_patient');state.setup.set(uid,body.p_username);Object.assign(profiles[0],{display_name:body.p_full_name,area:body.p_area});state.writes.push('onboarding');await reply({complete:true});return;}
     if(name==='list_my_doctor_profiles'){await reply(uid===clinician?[state.doctorProfile]:[]);return;}
     if(name==='get_my_doctor_schedule'&&uid===clinician){await reply([{working_hours:{start:'09:00',end:'17:00'},working_days:[1,2,3],public_bio:'Sample only'}]);return;}
     if(name==='list_my_doctor_appointments'&&uid===clinician){await reply(state.appointments.filter(a=>a.doctor_id===doctorId));return;}
@@ -96,6 +101,10 @@ try{
     state.unexpected.push(method+' '+p);await fail('Unexpected fixture RPC');return;
    }
    if(p.startsWith('/rest/v1/')){
+    if(method==='POST'&&name==='hospitals'&&uid===hospitalApplicant){
+     assert.equal(body.status,'pending_review');assert.equal(body.created_by,hospitalApplicant);assert.equal(body.latitude,51.59);assert.equal(body.longitude,0.07);assert.equal(body.facility_accuracy_m,14);
+     directory.push({...body,id:id(13),location_status:'submitted'});await reply(null,201);return;
+    }
     if(method==='POST'&&name==='patient_conditions'&&uid===patient){assert.equal(body.patient_id,patient);assert.equal(body.source_type,'patient_reported');state.conditions.push({...body,id:id(10),status:'active'});state.writes.push(name);await reply(null,201);return;}
     if(method==='PATCH'&&name==='profiles'&&uid===patient){Object.assign(profiles[0],body);state.writes.push(name);await reply([profiles[0]]);return;}
     const tables={profiles:state.profiles,user_roles:profiles.map(x=>({user_id:x.id,role:'basic_user'})),hospitals:directory,hospital_doctors:cards,hospital_link_requests:state.links,appointments:state.appointments,patient_conditions:state.conditions,health_record_shares:state.shares,app_notifications:state.notifications,patient_allergies:[],patient_medications:[],patient_encounters:[],patient_test_results:[],appointment_slots:[]};
@@ -147,15 +156,44 @@ try{
  await noOverflow(authPage);
  console.log('PASS password reset form and recovery-only password change');
 
+ const hospitalPage=await make(390);
+ await hospitalPage.goto(origin+'/health.html');
+ await hospitalPage.getByRole('link',{name:'Hospital sign-up',exact:true}).click();
+ await hospitalPage.locator('#toggleLogin').click();
+ await hospitalPage.locator('#authEmail').fill('applicant@bloodlink.invalid');
+ await hospitalPage.locator('#authPassword').fill('Local-fixture-only-Password12');
+ await hospitalPage.locator('#authForm button[type=submit]').click();
+ await hospitalPage.locator('#hospitalRegister').waitFor();
+ assert.equal(await hospitalPage.locator('#onboarding').isVisible(),false);
+ assert.equal(await hospitalPage.locator('#nav button').count(),1);
+ for(const [id,value] of Object.entries({rhName:'Fictional second hospital',rhAddress:'3 Training Road',rhPostcode:'XX1 2XX',rhArea:'Sandbox',rhPhone:'07000000000',rhEmail:'facility@bloodlink.invalid',rhRole:'Office manager'}))await hospitalPage.locator('#'+id).fill(value);
+ await hospitalPage.getByRole('button',{name:'Submit hospital application'}).click();
+ await visible(hospitalPage,'Capture the hospital entrance location before submitting');
+ await hospitalPage.context().setGeolocation({latitude:51.59,longitude:0.07,accuracy:14});
+ await hospitalPage.context().grantPermissions(['geolocation'],{origin});
+ await hospitalPage.getByRole('button',{name:'Capture hospital entrance GPS'}).click();
+ await visible(hospitalPage,'Entrance location captured');
+ await hospitalPage.getByRole('button',{name:'Submit hospital application'}).click();
+ await visible(hospitalPage,'Status: pending_review');
+ assert.equal(directory.at(-1).status,'pending_review');
+ console.log('PASS separate hospital registration, required on-site GPS and pending status');
  const p=await make(360);
  await p.goto(origin+'/health.html');await noOverflow(p);
  await p.locator('#authName').fill('Fictional Patient');await p.locator('#authEmail').fill('patient@bloodlink.invalid');await p.locator('#authPassword').fill('Local-fixture-only-Password12');
  await p.getByRole('button',{name:'Create user account'}).click();
+ await p.locator('#onboarding').waitFor();assert.equal(await p.locator('#workspace').isVisible(),false);
+ await p.locator('#setupName').fill('Fictional Patient');await p.locator('#setupArea').fill('Sandbox');await p.locator('#setupUsername').fill('Fixture_Patient');
+ await p.getByRole('button',{name:'Save and continue'}).click();
  await p.locator('#workspace').waitFor();await noOverflow(p);
+ assert.equal(await p.getByRole('button',{name:'Register hospital',exact:true}).count(),0);
  assert.equal(await p.locator('#doctorWorkspace').isVisible(),false);
  assert.equal(await p.getByRole('button',{name:'Link requests',exact:true}).count(),0);
  await nav(p,'My profile');await p.locator('#pArea').fill('Fictional east district');await p.locator('#pBlood').selectOption('O+');await p.getByRole('button',{name:'Save profile'}).click();await visible(p,'Profile saved');
- await nav(p,'Find hospitals');await p.locator('#linkHospital').selectOption(hospitalId);await p.getByRole('button',{name:'Request link'}).click();await visible(p,'Waiting for hospital review');
+ await nav(p,'Find hospitals');
+ await p.locator('#nearbyArea').fill('Sandbox');await p.getByRole('button',{name:'Find by area'}).click();
+ const directions=await p.getByRole('link',{name:'Get directions'}).getAttribute('href');
+ assert.equal(new URL(directions).searchParams.get('origin'),null);
+ await p.locator('#linkHospital').selectOption(hospitalId);await p.getByRole('button',{name:'Request link'}).click();await visible(p,'Waiting for hospital review');
  console.log('PASS mobile patient registration, profile, role navigation and link request');
  const h=await make(1280);await signIn(h,'staff@bloodlink.invalid');await noOverflow(h);
  await nav(h,'Link requests');await visible(h,patient);await h.getByRole('button',{name:'Approve link'}).click();await visible(h,'Hospital link approved');
@@ -172,6 +210,12 @@ try{
  const d=await make(390);await signIn(d,'doctor@bloodlink.invalid');await d.getByRole('link',{name:'Doctor workspace'}).click();await visible(d,'BL-TEST-48');
  await d.locator('#public-bio').fill('New sample bio');await d.getByRole('button',{name:'Save profile & availability'}).click();await visible(d,'Saved. Existing appointments are unchanged.');await noOverflow(d);
  console.log('PASS linked clinician access, appointment view and schedule save');
+ await d.getByRole('button',{name:'Load pending donor reviews'}).click();
+ await d.locator('#donor-review-list select').selectOption('O+');
+ await d.getByRole('button',{name:'Confirm blood group'}).click();
+ await visible(d,'Blood group verified.');
+ assert.equal(state.clinicalReview,true);
+ console.log('PASS linked clinician verifies only an identity-cleared donor applicant');
  await nav(p,'Health record');await p.locator('#cName').fill('Fictional condition note');await p.getByRole('button',{name:'Add condition'}).click();await visible(p,'Fictional condition note');
  await nav(p,'Share records');await p.locator('#shareHospital').selectOption(hospitalId);await p.getByRole('checkbox',{name:'conditions',exact:true}).check();await p.getByRole('button',{name:'Grant access'}).click();await visible(p,'Health record access granted');
  await p.getByRole('button',{name:'Revoke',exact:true}).click();await visible(p,'Revoked');
@@ -179,7 +223,7 @@ try{
  assert.equal(state.appointments[0].status,'cancelled');
  await nav(p,'Notifications');await visible(p,'The test booking is cancelled');
  await p.getByRole('button',{name:'Sign out'}).click();await p.getByRole('button',{name:'Create user account'}).waitFor();
- assert.deepEqual(state.writes,['signup','profiles','request_hospital_link','review_hospital_link_request','activate_my_profile','book_appointment','approved','review_blood_request','update_my_doctor_schedule','patient_conditions','grant_health_record_share','revoke_health_record_share','cancelled']);
+ assert.deepEqual(state.writes,['signup','onboarding','profiles','request_hospital_link','review_hospital_link_request','activate_my_profile','book_appointment','approved','review_blood_request','update_my_doctor_schedule','patient_conditions','grant_health_record_share','revoke_health_record_share','cancelled']);
  assert.deepEqual(state.unexpected,[]);
  console.log('PASS patient-reported record, limited share, revoke, cancellation, notification and sign-out');
  console.log('No external requests reached production. Browser fixture does not test hosted authentication, email, or clinical workflows.');

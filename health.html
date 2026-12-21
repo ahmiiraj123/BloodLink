@@ -31,8 +31,19 @@ if(new URLSearchParams(location.hash.slice(1)).get('type')==='recovery'){
    <a class="maplink" href="./reset.html">Forgot password?</a>
    <p class="bl-auth-result" id="authResult" role="status" aria-live="polite" aria-atomic="true"></p>
   </div>
-   <div id="hospitalApplicationIntro" class="panel hide"><h2>Hospital application</h2><p>Sign in first to apply. Staff tools are available only after approval.</p></div>
+   <div id="hospitalApplicationIntro" class="panel"><h2 id="hospitalEntryTitle">Represent a hospital?</h2><p id="hospitalEntryCopy" class="muted">Use a separate application to register your organisation. Hospital tools stay locked until approval.</p><a id="hospitalEntryLink" class="btn" href="./health.html?apply=hospital">Hospital sign-up</a></div>
  </div>
+</section>
+<section id="onboarding" class="hide" aria-labelledby="setupHeading">
+ <div class="hero"><div class="eyebrow">PERSONAL ACCOUNT SETUP</div><h1 id="setupHeading" tabindex="-1">Complete your profile</h1><p>Set up your account before opening the dashboard. You can decide whether to become a donor later.</p></div>
+ <div class="panel">
+ <form id="setupForm">
+   <label class="field">Full name<input id="setupName" minlength="2" maxlength="80" autocomplete="name" required></label>
+   <label class="field">Area or town<input id="setupArea" minlength="2" maxlength="120" placeholder="Ilford" autocomplete="address-level2" required></label>
+   <label class="field">Username<input id="setupUsername" minlength="3" maxlength="24" pattern="[A-Za-z][A-Za-z0-9_]{2,23}" autocomplete="username" autocapitalize="none" spellcheck="false" required aria-describedby="usernameHelp"></label>
+   <p class="muted" id="usernameHelp">Use 3–24 letters, numbers or underscores, starting with a letter. Only authorised staff can look you up by your exact username.</p>
+   <button class="btn primary" type="submit">Save and continue</button>
+ </form><p id="setupNotice" role="status" aria-live="polite"></p></div>
 </section>
 <section id="workspace" class="hide">
  <div class="hero"><div class="eyebrow" id="roleLabel">HEALTH DASHBOARD</div><h1 id="greeting">Welcome</h1><p class="muted" id="roleDescription"></p></div>
@@ -41,6 +52,7 @@ if(new URLSearchParams(location.hash.slice(1)).get('type')==='recovery'){
 </section>
 </main><footer class="preview-footer"><strong>BloodLink test preview</strong><span>Use fictional data only. Not for emergency care or medical decisions.</span></footer></div>
 <script type="module">
+import { bindNearbyHospitals,hospitalDirections,locationPoint } from './bloodlink-nearby.mjs';
 import { bindPublicAuth } from './bloodlink-auth.mjs';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 if(new URLSearchParams(location.hash.slice(1)).get('type')!=='recovery'){
@@ -51,7 +63,13 @@ const db=createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:
 const $=id=>document.getElementById(id);
 const applying=new URLSearchParams(location.search).get('apply')==='hospital';
 let accountRead=0,application=null,openedApplication=false;
-$('hospitalApplicationIntro').classList.toggle('hide',!applying);
+const returningToDonation=new URLSearchParams(location.search).get('continue')==='donation';
+let hospitalApplicationMode=applying;
+if(applying){
+ $('hospitalEntryTitle').textContent='Hospital application';
+ $('hospitalEntryCopy').textContent='Use your work email. Create or log in to an account, then add your hospital details.';
+ $('hospitalEntryLink').href='./health.html';$('hospitalEntryLink').textContent='Personal account instead';
+}
 let user=null, profile=null, role='basic_user', hospital=null, page='Overview', doctors=[], slots=[], appointments=[], activeHospitals=[];
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateTime=v=>v?new Date(v).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}):'—';
@@ -66,7 +84,6 @@ function parseAction(value){
 }
 function empty(t){return '<div class="empty">'+esc(t)+'</div>'}
 function card(title,sub,body='',actions=''){return '<div class="card"><div class="grow"><h3>'+esc(title)+'</h3><div class="muted">'+esc(sub||'')+'</div>'+body+'</div>'+actions+'</div>'}
-function mapUrl(lat,lon){return 'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(lat+','+lon)}
 async function sendEmails(){try{const {data:{session}}=await db.auth.getSession();if(!session)return false;const result=await fetch(SB_URL+'/functions/v1/bloodlink-email-dispatcher',{method:'POST',headers:{'Authorization':'Bearer '+session.access_token,'apikey':SB_KEY,'Content-Type':'application/json'},body:JSON.stringify({limit:10})});return result.ok}catch(e){console.warn('Email dispatcher unavailable',e);return false}}
 function navIcon(label){
  const paths={
@@ -84,8 +101,8 @@ function navIcon(label){
 function healthView(role,hospitalRow,doctorProfiles,applying){
  const admin=role==='admin';
  const hospital=!admin&&hospitalRow?.status==='active'?hospitalRow:null;
- const tabs=admin?['Overview','Users','Hospitals','Doctors','Settings','Notifications']:hospital?['Overview','Hospital profile','Doctors & slots','Appointments','Link requests','Blood requests','Patient records','Notifications']:['Overview','My profile','Health record','Appointments','Find hospitals','Share records','Blood donation','Notifications'];
- if(!admin&&!hospital&&applying)tabs.push('Register hospital');
+ const tabs=admin?['Overview','Users','Hospitals','Doctors','Settings','Notifications']:hospital?['Overview','Hospital profile','Doctors & slots','Appointments','Link requests','Donor review','Blood requests','Patient records','Notifications']:['Overview','My profile','Health record','Appointments','Find hospitals','Share records','Blood donation','Notifications'];
+ if(!admin&&!hospital&&applying)return {admin,hospital,tabs:['Register hospital'],doctorAccess:false};
  return {admin,hospital,tabs,doctorAccess:Array.isArray(doctorProfiles)&&doctorProfiles.length>0};
 }
 async function loadAccount(){
@@ -102,24 +119,52 @@ async function loadAccount(){
  ]);
  if(request!==accountRead)return;
  user=current;profile=p.data;role=r.data?.role||'basic_user';
- const view=healthView(role,hs.data,doc.error?[]:doc.data,applying);
- hospital=view.hospital;application=applying&&!hospital?hs.data:null;
+ if(p.error||r.error||hs.error){$('auth').classList.add('hide');$('workspace').classList.add('hide');$('onboarding').classList.add('hide');$('signout').classList.remove('hide');toast('Could not load your account. Reload or sign in again.',true);return;}
+ hospitalApplicationMode=applying||!!hs.data;
+ const view=healthView(role,hs.data,doc.error?[]:doc.data,hospitalApplicationMode);
+ hospital=view.hospital;application=hospitalApplicationMode&&!hospital?hs.data:null;
+ if(!view.admin&&!hospitalApplicationMode&&!view.doctorAccess){
+  const setup=await db.rpc('my_bloodlink_onboarding');
+  if(request!==accountRead)return;
+  if(setup.error||setup.data?.complete!==true){showOnboarding(!setup.error);return;}
+ }
+ $('onboarding').classList.add('hide');
  $('doctorWorkspace').classList.toggle('hide',!view.doctorAccess);
  $('auth').classList.add('hide');$('workspace').classList.remove('hide');$('signout').classList.remove('hide');$('who').textContent=user.email||'';
  $('greeting').textContent='Welcome'+(profile?.display_name?' '+profile.display_name.split(' ')[0]:'');
  $('roleLabel').textContent=view.admin?'PLATFORM ADMIN':hospital?'HOSPITAL WORKSPACE':'PERSONAL HEALTH';
  $('roleDescription').textContent=view.admin?'Manage verification, platform settings and safety.':hospital?'Manage clinicians, appointments and authorised patient records.':'Your health records, appointments, and privacy settings in one place.';
  if(!view.tabs.includes(page))page='Overview';
- if(view.tabs.includes('Register hospital')&&page==='Overview'&&!openedApplication){page='Register hospital';openedApplication=true;}
+ if(view.tabs.includes('Register hospital')&&!openedApplication){page='Register hospital';openedApplication=true;}
  $('nav').innerHTML=view.tabs.map(t=>'<button type="button" class="'+(t===page?'active':'')+'" data-page="'+esc(t)+'"'+(t===page?' aria-current="page"':'')+'>'+navIcon(t)+esc(t)+'</button>').join('');
+ if(returningToDonation&&!hospitalApplicationMode&&!view.admin){location.replace('./#donation');return;}
  await renderPage();
 }
+function showOnboarding(available){
+ $('auth').classList.add('hide');$('workspace').classList.add('hide');$('doctorWorkspace').classList.add('hide');
+ $('signout').classList.remove('hide');$('onboarding').classList.remove('hide');$('who').textContent='';
+ $('setupName').value=profile?.display_name||user?.user_metadata?.display_name||'';
+ $('setupArea').value=profile?.area||'';
+ $('setupNotice').textContent=available?'':'Could not check profile setup. Reload this page to try again.';
+ $('setupForm').querySelector('button').disabled=!available;
+ $('setupHeading').focus();
+}
+$('setupForm').onsubmit=async event=>{
+ event.preventDefault();
+ const button=event.currentTarget.querySelector('button');if(button.disabled||!user)return;
+ button.disabled=true;
+ try{
+  const result=await db.rpc('complete_my_bloodlink_onboarding',{p_full_name:$('setupName').value.trim(),p_area:$('setupArea').value.trim(),p_username:$('setupUsername').value.trim().toLowerCase()});
+  if(result.error||result.data?.complete!==true){$('setupNotice').textContent=result.error?.code==='23505'?'That username is unavailable. Try another one.':'Could not save the profile. Check your details and try again.';return;}
+  $('setupForm').reset();await loadAccount();
+ }finally{button.disabled=false;}
+};
 function showAuth(){
  ++accountRead;user=null;profile=null;role='basic_user';hospital=null;application=null;openedApplication=false;page='Overview';
  $('doctorWorkspace').classList.add('hide');$('view').replaceChildren();$('nav').replaceChildren();
- $('auth').classList.remove('hide');$('workspace').classList.add('hide');$('signout').classList.add('hide');$('who').textContent='';
+ $('auth').classList.remove('hide');$('workspace').classList.add('hide');$('onboarding').classList.add('hide');$('setupForm').reset();$('signout').classList.add('hide');$('who').textContent='';
 }
-async function getHospitals(){const {data,error}=await db.from('hospitals').select('id,name,address,postcode,area,latitude,longitude,phone,email,status').eq('status','active').order('name');if(error)throw error;activeHospitals=data||[];return activeHospitals}
+async function getHospitals(){const {data,error}=await db.from('hospitals').select('id,name,address,postcode,area,latitude,longitude,location_status,phone,email,status').eq('status','active').order('name');if(error)throw error;activeHospitals=data||[];return activeHospitals}
 async function renderPage(){
  const v=$('view');v.dataset.section=page;v.setAttribute('aria-busy','true');v.innerHTML='<div class="empty">Loading…</div>';
  try{
@@ -140,6 +185,24 @@ async function renderUser(v){
   if(overviewResults.some(r=>r.error))throw Error('Some health information could not be loaded. Retry this section; missing results do not mean no records.');
   const [{data:ap},{data:enc},{data:allergies},{data:meds},{data:notifs}]=overviewResults;
   v.innerHTML='<div class="grid three"><div class="stat"><strong>'+(ap?.length||0)+'</strong><span>Recent appointments</span></div><div class="stat"><strong>'+(allergies?.length||0)+'</strong><span>Active allergies</span></div><div class="stat"><strong>'+(notifs?.length||0)+'</strong><span>Unread notifications</span></div></div><div class="panel"><h2>Last hospital visit</h2>'+(enc?.length?'<div class="card"><div class="grow"><h3>'+esc(enc[0].reason)+'</h3><div class="muted">'+dateTime(enc[0].visit_at)+' · '+esc(enc[0].diagnosis||'No diagnosis recorded')+'</div></div></div>':'<p class="muted">No hospital visits recorded yet. A visit appears here when a participating hospital records an encounter.</p>')+'</div><div class="panel"><h2>Upcoming and recent appointments</h2>'+((ap||[]).map(a=>card(a.booking_reference,dateTime(a.created_at)+' · '+a.status)).join('')||empty('No appointments yet.'))+'</div><div class="notice">Medical information you enter yourself is labelled patient-reported until verified by a healthcare professional. This prototype is not an emergency service.</div>';
+  const invites=await db.rpc('list_my_doctor_invites');
+  if(!v.isConnected||page!=='Overview'||invites.error||!invites.data?.length)return;
+  const panel=document.createElement('section');panel.className='panel';
+  panel.innerHTML='<h2>Doctor invitations</h2><p class="muted">Only accept invitations from hospitals you work with. Platform approval is required before you can use the doctor workspace.</p>';
+  for(const invite of invites.data){
+   const form=document.createElement('form');form.className='notice';
+   form.innerHTML='<h3>'+esc(invite.hospital_name)+'</h3><label class="field">Professional name<input name="name" required maxlength="120"></label><label class="field">Specialty<input name="specialty" required maxlength="100"></label><label class="field">Registration number<input name="registration" required maxlength="60"></label><button class="btn primary" type="submit">Accept and submit for review</button><p role="status"></p>';
+   form.elements.namedItem('name').value=profile?.display_name||'';
+   form.onsubmit=async e=>{
+    e.preventDefault();const button=form.querySelector('button');if(button.disabled)return;button.disabled=true;
+    const v=new FormData(form),status=form.querySelector('[role=status]');
+    try{const res=await db.rpc('accept_doctor_invite',{p_invite_id:invite.invite_id,p_full_name:v.get('name'),p_registration_number:v.get('registration'),p_specialty:v.get('specialty')});if(res.error||!res.data)throw Error();
+     form.replaceChildren(document.createTextNode('Accepted. The platform administrator will review your registration before enabling access.'));
+    }catch{status.textContent='Could not accept this invitation. Check your details or sign in again.';}finally{button.disabled=false;}
+   };
+   panel.append(form);
+  }
+  v.append(panel);
  }else if(page==='My profile'){
   const p=profile||{};v.innerHTML='<div class="panel"><h2>My profile</h2><p class="muted">Your blood group is locked after clinician verification. For a correction, request a review from your hospital.</p><form id="profileForm">'+field('Full name','pName','Full name')+field('Area / postcode','pArea','Area or postcode')+field('Phone','pPhone','Phone number','tel')+'<label class="field">Blood group<select id="pBlood"><option value="">Not entered</option>'+['A+','A-','B+','B-','AB+','AB-','O+','O-'].map(g=>'<option '+(p.blood_group===g?'selected':'')+'>'+g+'</option>').join('')+'</select></label><div class="notice">Verification: '+(p.blood_group_verified?'Verified by a healthcare professional':'Not verified')+' · Account: '+esc(p.activation_status||'pending')+'</div><label class="field">Donor visibility<select id="pVisibility"><option value="hidden">Hidden</option><option value="hospitals_only">Hospitals only</option><option value="all_users">All users</option></select></label><label class="field"><input type="checkbox" id="pAvailable" style="width:auto"> I am currently available to donate</label><button class="btn primary">Save profile</button></form></div>';
   $('pName').value=p.display_name||'';$('pArea').value=p.area||'';$('pPhone').value=p.contact_phone||'';$('pVisibility').value=p.donor_visibility||'hidden';$('pAvailable').checked=!!p.is_available;
@@ -228,7 +291,7 @@ async function renderUser(v){
    (pending?'<p class="pill warn">Waiting for hospital review</p><p>'+esc(hs.find(h=>h.id===pending.to_hospital_id)?.name||'Hospital')+'</p>':
     available.length?'<form id="linkHospitalForm"><label class="field">Request a hospital link<select id="linkHospital" required><option value="">Choose an approved hospital</option>'+available.map(h=>'<option value="'+esc(h.id)+'">'+esc(h.name)+' · '+esc(h.area)+'</option>').join('')+'</select></label><p class="muted">The hospital reviews your request before you can book there. This does not share your health record.</p><button class="btn primary">Request link</button></form>':'')+
    (requests.length?'<details><summary>Link request history</summary>'+requests.map(x=>card(hs.find(h=>h.id===x.to_hospital_id)?.name||'Hospital',x.status+' · '+dateTime(x.requested_at))).join('')+'</details>':'')+
-   '</section><section class="panel"><h2>Hospitals near me</h2><p class="muted">Your device can estimate the distance to each hospital. Your location is not sent to BloodLink for this search.</p>'+btn('Use my location','locate','primary')+'<div id="hospitalList">'+(hs.map(h=>hospitalCard(h)).join('')||empty('No approved hospitals are listed.'))+'</div></section>';
+   '</section><section class="panel"><h2>Find hospitals nearby</h2><p class="muted">Search by area or use your current location for an approximate distance. Your exact location stays on this device.</p><form id="nearbyAreaForm">'+field('Area or town','nearbyArea')+'<div class="actions"><button class="btn" type="submit">Find by area</button><button class="btn primary" type="button" id="nearbyLocate">Use current location</button></div></form><p id="nearbyStatus" role="status" aria-live="polite"></p><div id="hospitalList"></div></section>';
   const form=$('linkHospitalForm');if(form)form.onsubmit=async e=>{
    e.preventDefault();const button=form.querySelector('button');if(button.disabled)return;button.disabled=true;
    try{const q=await db.rpc('request_hospital_link',{p_hospital_id:$('linkHospital').value});if(q.error||!q.data)throw q.error||Error('Request was not confirmed.');toast('Link requested. You can track the decision here.');await renderPage();}catch(error){toast(error.message,true);}finally{button.disabled=false;}
@@ -237,33 +300,62 @@ async function renderUser(v){
    if(activate.disabled)return;activate.disabled=true;
    try{const q=await db.rpc('activate_my_profile');if(q.error)throw q.error;toast('Profile activated');await loadAccount();}catch(error){toast(error.message,true);}finally{activate.disabled=false;}
   };
-  v.querySelector('[data-action="locate"]').onclick=()=>{
-   if(!navigator.geolocation){toast('Location is not supported by this browser',true);return}
-   const list=$('hospitalList');
-   navigator.geolocation.getCurrentPosition(pos=>{if(!list.isConnected)return;const {latitude:lat,longitude:lon}=pos.coords;const sorted=hs.map(h=>({...h,distance:h.latitude!=null&&h.longitude!=null?distanceKm(lat,lon,h.latitude,h.longitude):null})).sort((a,b)=>(a.distance??99999)-(b.distance??99999));list.innerHTML=sorted.map(h=>hospitalCard(h,h.distance===null?'Distance unavailable':h.distance.toFixed(1)+' km away')).join('')||empty('No approved hospitals are listed.')},()=>toast('Location is unavailable. You can still browse the hospital list.',true),{enableHighAccuracy:false,timeout:10000})
-  };
+  bindNearbyHospitals({hospitals:hs,form:$('nearbyAreaForm'),areaInput:$('nearbyArea'),locate:$('nearbyLocate'),status:$('nearbyStatus'),defaultArea:profile?.area||'',render:(rows,{mode})=>{$('hospitalList').innerHTML=rows.map(h=>hospitalCard(h,mode==='nearby'?(h.distance===null?'Distance unavailable':h.distance.toFixed(1)+' km away'):'')).join('')||empty('No approved hospitals found.');}});
  }else if(page==='Share records'){
   const hs=await getHospitals();const {data:shares}=await db.from('health_record_shares').select('*').eq('patient_id',user.id).order('created_at',{ascending:false});
   v.innerHTML='<div class="panel"><h2>Share my health record</h2><p class="muted">Grant a hospital time-limited access to selected categories. You can revoke access later.</p><form id="shareForm"><label class="field">Hospital<select id="shareHospital" required><option value="">Choose hospital</option>'+hs.map(h=>'<option value="'+h.id+'">'+esc(h.name)+'</option>').join('')+'</select></label><div class="field">Information to share</div>'+['summary','conditions','allergies','medications','encounters','test_results'].map(x=>'<label style="display:block;margin:8px 0"><input type="checkbox" class="scope" value="'+x+'" style="width:auto"> '+x.replace('_',' ')+'</label>').join('')+'<label class="field">Access duration<select id="shareDays"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></label><button class="btn primary">Grant access</button></form></div><div class="panel"><h2>Current and previous sharing</h2>'+((shares||[]).map(s=>card(hs.find(h=>h.id===s.hospital_id)?.name||'Hospital',s.revoked_at?'Revoked':Date.parse(s.expires_at)<=Date.now()?'Expired':'Expires '+dateTime(s.expires_at),'<p class="muted">'+esc(s.scopes.join(', '))+'</p>',!s.revoked_at&&Date.parse(s.expires_at)>Date.now()?btn('Revoke','revoke-'+s.id,'danger'):'')).join('')||empty('You have not shared records yet.'))+'</div>';
   $('shareForm').onsubmit=async e=>{e.preventDefault();try{const scopes=[...document.querySelectorAll('.scope:checked')].map(x=>x.value);const {error}=await db.rpc('grant_health_record_share',{p_hospital_id:$('shareHospital').value,p_scopes:scopes,p_days:Number($('shareDays').value)});if(error)throw error;toast('Health record access granted');await renderPage()}catch(err){toast(err.message,true)}};
   document.querySelectorAll('[data-action^="revoke-"]').forEach(b=>b.onclick=async()=>{try{const {error}=await db.rpc('revoke_health_record_share',{p_share_id:b.dataset.action.slice(7)});if(error)throw error;toast('Access revoked');await renderPage()}catch(err){toast(err.message,true)}});
- }else if(page==='Register hospital'&&applying){
+ }else if(page==='Register hospital'&&hospitalApplicationMode){
   if(application){v.innerHTML='<div class="panel"><h2>Hospital application</h2><p>Status: '+esc(application.status)+'</p><p>Hospital staff tools remain unavailable until approval.</p></div>';return;}
-  v.innerHTML='<div class="panel"><h2>Register a hospital</h2><p class="muted">Hospital applications remain pending until an administrator verifies the organisation and its location. If you are off-site, you may submit without GPS and add coordinates later.</p><form id="hospitalRegister">'+field('Hospital name','rhName')+field('Address','rhAddress')+'<div class="formrow"><div>'+field('Postcode','rhPostcode')+'</div><div>'+field('Area / city','rhArea')+'</div></div><div class="formrow"><div>'+field('Contact phone','rhPhone','Phone','tel')+'</div><div>'+field('Official email','rhEmail','Email','email')+'</div></div>'+field('Your role','rhRole','e.g. Hospital administrator')+'<div class="inline">'+btn('Capture GPS location','rhLocation')+'<span id="rhLocationStatus" class="muted small">Location not supplied</span></div><input id="rhLat" type="hidden"><input id="rhLon" type="hidden"><button class="btn primary">Submit application</button></form></div>';
-  $('rhLocation').onclick=()=>{if(!navigator.geolocation){toast('GPS not supported',true);return}const status=$('rhLocationStatus');navigator.geolocation.getCurrentPosition(p=>{if(!status.isConnected)return;$('rhLat').value=p.coords.latitude;$('rhLon').value=p.coords.longitude;status.textContent='GPS captured';},()=>toast('Location permission denied. You can submit without it and add it later.',true),{enableHighAccuracy:true,timeout:12000})};
-  $('hospitalRegister').onsubmit=async e=>{e.preventDefault();try{const lat=$('rhLat').value,lon=$('rhLon').value;const {error}=await db.from('hospitals').insert({name:$('rhName').value.trim(),address:$('rhAddress').value.trim(),postcode:$('rhPostcode').value.trim(),area:$('rhArea').value.trim(),phone:$('rhPhone').value.trim(),email:$('rhEmail').value.trim(),latitude:lat?Number(lat):null,longitude:lon?Number(lon):null,status:'pending_review',created_by:user.id,verification_notes:lat?'GPS supplied; pending admin verification':'Pending location; applicant must supply GPS coordinates before approval. Applicant role: '+$('rhRole').value.trim()});if(error)throw error;toast('Hospital application submitted. '+(lat?'Waiting for admin approval.':'Pending location; add GPS coordinates before approval.'));await loadAccount()}catch(err){toast(err.message,true)}};
+  v.innerHTML='<div class="panel"><h2>Register a hospital</h2><p class="muted">Capture the hospital entrance location while on site. Your application stays pending until an administrator reviews it.</p><form id="hospitalRegister">'+field('Hospital name','rhName')+field('Street address','rhAddress')+'<div class="formrow">'+field('Postcode','rhPostcode')+field('Area or town','rhArea')+'</div><div class="formrow">'+field('Work phone','rhPhone','Phone','tel')+field('Official email','rhEmail','Email','email')+'</div>'+field('Your role','rhRole','e.g. Hospital administrator')+'<div class="actions"><button type="button" id="rhLocation" class="btn">Capture hospital entrance GPS</button><span id="rhLocationStatus" role="status">Location not supplied</span></div><button class="btn primary" type="submit">Submit hospital application</button></form></div>';
+  const form=$('hospitalRegister'),status=$('rhLocationStatus'),capture=$('rhLocation');
+  let pin=null;
+  for(const input of form.querySelectorAll('input'))input.required=true;
+  capture.onclick=()=>{
+   if(!navigator.geolocation){status.textContent='Location is unavailable in this browser.';return;}
+   pin=null;capture.disabled=true;status.textContent='Checking your on-site location…';
+   const finish=msg=>{if(status.isConnected){capture.disabled=false;status.textContent=msg;}};
+   navigator.geolocation.getCurrentPosition(({coords})=>{
+    if(!status.isConnected)return;
+    const point=locationPoint(coords);
+    if(!point||!Number.isFinite(coords.accuracy)||coords.accuracy<=0||coords.accuracy>100){finish('Could not get a precise reading. Retry near the entrance.');return;}
+    pin={...point,facility_accuracy_m:coords.accuracy,facility_altitude_m:Number.isFinite(coords.altitude)&&coords.altitude>-1500&&coords.altitude<10000?coords.altitude:null};
+    finish('Entrance location captured (about ±'+Math.ceil(coords.accuracy)+' m).');
+   },()=>finish('Location unavailable. Allow access and retry at the entrance.'),{enableHighAccuracy:true,maximumAge:0,timeout:15000});
+  };
+  form.onsubmit=async e=>{
+   e.preventDefault();const submit=form.querySelector('[type=submit]');
+   if(submit.disabled)return;
+   if(!pin){status.textContent='Capture the hospital entrance location before submitting.';return;}
+   const values=['rhName','rhAddress','rhPostcode','rhArea','rhPhone','rhEmail','rhRole'].map(id=>$(id).value.trim());
+   if(values.some(x=>!x)){status.textContent='Enter all hospital application details.';return;}
+   submit.disabled=true;
+   try{
+    const [name,address,postcode,area,phone,email,position]=values;
+    const {error}=await db.from('hospitals').insert({name,address,postcode,area,phone,email,...pin,status:'pending_review',created_by:user.id,verification_notes:'Applicant role: '+position.slice(0,100)+'; facility pin pending review.'});
+    if(error)throw error;toast('Hospital application received. Waiting for admin review.');await loadAccount();
+   }catch{status.textContent='Could not submit the application. Try again.';}finally{submit.disabled=false;}
+  };
  }else if(page==='Blood donation'){
+  const donorApplication=await db.rpc('my_donor_application');
+  const donorDetails=donorApplication.data?.[0],donorState=donorDetails?.status;
   const {data:donors}=await db.from('profiles').select('id,display_name,blood_group,area,blood_group_verified,is_available,donor_visibility').eq('is_available',true).eq('blood_group_verified',true).eq('donor_visibility','all_users').limit(50);
   const {data:requests}=await db.from('blood_requests').select('*').eq('status','approved').order('created_at',{ascending:false}).limit(50);
-  v.innerHTML='<div class="panel"><h2>Eligible donors</h2><p><a class="btn" href="./">Open donation and request portal</a></p>'+((donors||[]).map(d=>card(d.display_name,d.blood_group+' · '+d.area+' · verified')).join('')||empty('No eligible donors currently visible.'))+'</div><div class="panel"><h2>Active blood requests</h2>'+((requests||[]).map(r=>card(r.hospital_name||r.area,r.blood_group+' · '+dateTime(r.created_at),esc(r.details||''))).join('')||empty('No active requests.'))+'</div><div class="notice">Blood donation is voluntary. This feature coordinates donation and does not sell blood. Real clinical decisions belong to healthcare professionals.</div>';
+  const donorIntro='<section class="panel"><h2>Become a blood donor</h2><p>Help hospitals reach willing donors sooner, control when you’re available, and keep a record of hospital-confirmed donations.</p><p class="muted">Donating is voluntary. Your linked hospital checks your identity and blood group before donor verification. Donor verification is not medical clearance.</p>'+(donorApplication.error?empty('Could not load your donor application.'):donorState==='approved'?'<p class="pill">Verified donor</p>':donorState==='pending_review'?'<p class="pill warn">Waiting for '+esc(donorDetails.hospital_name)+'</p>':profile?.linked_hospital_id?btn('Apply to become a donor','apply-donor','primary'):'<p>Link an approved hospital in Find hospitals before applying.</p>')+'</section>';
+  v.innerHTML=donorIntro+'<div class="panel"><h2>Eligible donors</h2><p><a class="btn" href="./">Open donation and request portal</a></p>'+((donors||[]).map(d=>card(d.display_name,d.blood_group+' · '+d.area+' · verified')).join('')||empty('No eligible donors currently visible.'))+'</div><div class="panel"><h2>Active blood requests</h2>'+((requests||[]).map(r=>card(r.hospital_name||r.area,r.blood_group+' · '+dateTime(r.created_at),esc(r.details||''))).join('')||empty('No active requests.'))+'</div><div class="notice">Blood donation is voluntary. This feature coordinates donation and does not sell blood. Real clinical decisions belong to healthcare professionals.</div>';
+  const apply=v.querySelector('[data-action="apply-donor"]');if(apply)apply.onclick=async()=>{
+   if(apply.disabled)return;apply.disabled=true;
+   try{const result=await db.rpc('apply_to_be_donor');if(result.error)throw result.error;toast('Donor application sent to your linked hospital.');await renderPage();}
+   catch{toast('Could not submit your donor application. Check your hospital link.',true);}finally{apply.disabled=false;}
+  };
  }else if(page==='Notifications'){
   const {data:n}=await db.from('app_notifications').select('*').eq('user_id',user.id).order('created_at',{ascending:false}).limit(100);
   v.innerHTML='<div class="panel"><h2>Notifications</h2>'+((n||[]).map(x=>card(x.title,dateTime(x.created_at),esc(x.body),x.read_at?'':btn('Mark read','read-'+x.id))).join('')||empty('No notifications.'))+'</div>';
   document.querySelectorAll('[data-action^="read-"]').forEach(b=>b.onclick=async()=>{await db.from('app_notifications').update({read_at:new Date().toISOString()}).eq('id',b.dataset.action.slice(5));await renderPage()});
  }
 }
-function hospitalCard(h,extra=''){return '<div class="card"><div class="grow"><h3>'+esc(h.name)+'</h3><div class="muted">'+esc(h.address)+' · '+esc(h.postcode)+' · '+esc(h.area)+'</div><div class="muted">'+esc(extra)+'</div>'+(h.latitude&&h.longitude?'<a class="maplink" target="_blank" rel="noopener" href="'+mapUrl(h.latitude,h.longitude)+'">Get directions</a>':'')+'</div></div>'}
-function distanceKm(a,b,c,d){const r=x=>x*Math.PI/180;const x=Math.sin(r(c-a)/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(r(d-b)/2)**2;return 6371*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x))}
+function hospitalCard(h,extra=''){const directions=hospitalDirections(h);return '<div class="card"><div class="grow"><h3>'+esc(h.name)+'</h3><div class="muted">'+esc([h.address,h.postcode,h.area].filter(Boolean).join(' · '))+'</div><div class="muted">'+esc(extra)+'</div>'+(directions?'<a class="maplink" target="_blank" rel="noopener noreferrer" href="'+esc(directions)+'">Get directions</a>':'')+'</div></div>'}
 async function insertRecord(e,table,payload){e.preventDefault();try{const {error}=await db.from(table).insert(payload);if(error)throw error;toast('Record added. Marked as patient-reported.');await renderPage()}catch(err){toast(err.message,true)}}
 async function renderHospital(v){
  const hid=hospital.id;
@@ -276,7 +368,7 @@ async function renderHospital(v){
   $('hprof').onsubmit=async e=>{e.preventDefault();try{const {error}=await db.from('hospitals').update({name:$('hn').value,address:$('ha').value,postcode:$('hp').value,area:$('har').value,phone:$('hph').value,email:$('he').value}).eq('id',hid);if(error)throw error;toast('Hospital profile updated');await loadAccount()}catch(err){toast(err.message,true)}};
  }else if(page==='Doctors & slots'){
   const [{data:d},{data:s}]=await Promise.all([db.from('hospital_doctors').select('*').eq('hospital_id',hid).order('created_at',{ascending:false}),db.from('appointment_slots').select('*').eq('hospital_id',hid).order('starts_at')]);doctors=d||[];slots=s||[];
-  v.innerHTML='<div class="grid"><div class="panel"><h2>Add a doctor</h2><p class="muted">Doctor records belong to your hospital. The platform admin must approve them before they can be booked.</p><form id="doctorForm">'+field('Doctor full name','dName')+field('Specialisation','dSpec')+field('Professional registration number','dReg','Registration reference')+'<label class="field">Working days<select id="dDays"><option value="1,2,3,4,5">Monday–Friday</option><option value="1,2,3,4,5,6">Monday–Saturday</option><option value="0,1,2,3,4,5,6">Every day</option></select></label>'+field('Start time','dStart','09:00','time')+field('End time','dEnd','17:00','time')+'<button class="btn primary">Submit doctor for admin approval</button></form></div><div class="panel"><h2>Create appointment slots</h2><form id="slotForm"><label class="field">Doctor<select id="sDoctor" required><option value="">Choose approved doctor</option>'+doctors.filter(d=>d.status==='active').map(d=>'<option value="'+d.id+'">'+esc(d.full_name)+' · '+esc(d.specialty)+'</option>').join('')+'</select></label>'+field('Date','sDate','','date')+field('First slot time','sStart','09:00','time')+field('Last slot start time','sEnd','16:00','time')+field('Slot duration (minutes)','sDuration','30','number')+field('Capacity per slot','sCapacity','1','number')+'<button class="btn primary">Generate slots</button></form><p class="muted small">Each generated time is a separate slot. Capacity is per doctor and per time, not shared across all doctors.</p></div></div><div class="panel"><h2>Doctors</h2>'+((doctors||[]).map(d=>card(d.full_name,d.specialty+' · '+d.status,'<p class="muted">Registration: '+esc(d.professional_registration_number||'Not supplied')+' · Days: '+esc((d.working_days||[]).join(', '))+' · Hours: '+esc(JSON.stringify(d.working_hours||{}))+'</p>')).join('')||empty('No doctors added yet.'))+'</div><div class="panel"><h2>Upcoming slots</h2>'+((slots||[]).filter(s=>new Date(s.starts_at)>new Date()).map(s=>{const d=doctors.find(x=>x.id===s.doctor_id);return card(d?.full_name||'Doctor',dateTime(s.starts_at)+' · capacity '+s.capacity+' · '+(s.is_open?'Open':'Closed'),'',btn(s.is_open?'Close slot':'Open slot','slot-'+s.id))}).join('')||empty('No upcoming slots.'))+'</div>';
+  v.innerHTML='<div class="grid"><div class="panel"><h2>Invite a doctor by username</h2><p class="muted">Ask the clinician for their exact BloodLink username. They must accept and complete their profile, then wait for platform approval.</p><form id="doctorForm">'+field('Doctor username','doctorUsername','e.g. dr_name')+'<button class="btn primary">Send invitation</button></form></div><div class="panel"><h2>Create appointment slots</h2><form id="slotForm"><label class="field">Doctor<select id="sDoctor" required><option value="">Choose approved doctor</option>'+doctors.filter(d=>d.status==='active').map(d=>'<option value="'+d.id+'">'+esc(d.full_name)+' · '+esc(d.specialty)+'</option>').join('')+'</select></label>'+field('Date','sDate','','date')+field('First slot time','sStart','09:00','time')+field('Last slot start time','sEnd','16:00','time')+field('Slot duration (minutes)','sDuration','30','number')+field('Capacity per slot','sCapacity','1','number')+'<button class="btn primary">Generate slots</button></form><p class="muted small">Each generated time is a separate slot. Capacity is per doctor and per time, not shared across all doctors.</p></div></div><div class="panel"><h2>Doctors</h2>'+((doctors||[]).map(d=>card(d.full_name,d.specialty+' · '+d.status,'<p class="muted">Registration: '+esc(d.professional_registration_number||'Not supplied')+' · Days: '+esc((d.working_days||[]).join(', '))+' · Hours: '+esc(JSON.stringify(d.working_hours||{}))+'</p>')).join('')||empty('No doctors added yet.'))+'</div><div class="panel"><h2>Upcoming slots</h2>'+((slots||[]).filter(s=>new Date(s.starts_at)>new Date()).map(s=>{const d=doctors.find(x=>x.id===s.doctor_id);return card(d?.full_name||'Doctor',dateTime(s.starts_at)+' · capacity '+s.capacity+' · '+(s.is_open?'Open':'Closed'),'',btn(s.is_open?'Close slot':'Open slot','slot-'+s.id))}).join('')||empty('No upcoming slots.'))+'</div>';
   if(doctors.some(d=>d.status==='active')){
    const panel=document.createElement('section');panel.className='panel';
    panel.innerHTML='<h2>Manage doctor schedules</h2><p class="muted">Changes affect new bookings only. Existing appointments stay on the schedule.</p><form id="hospitalSchedule"><label class="field">Doctor<select id="hschedDoctor" required></select></label><fieldset><legend>Working days</legend><div id="hschedDays"></div></fieldset><div class="grid">'+field('From','hschedStart','09:00','time')+field('Until','hschedEnd','17:00','time')+'</div><label class="field"><input id="hschedPaused" type="checkbox"> Pause new bookings</label><button class="btn primary" type="submit">Save schedule</button><p id="hschedNotice" role="status" aria-live="polite"></p></form>';
@@ -309,7 +401,7 @@ async function renderHospital(v){
     finally{button.disabled=false;sd.disabled=false;}
    };
   }
-  $('doctorForm').onsubmit=async e=>{e.preventDefault();try{const {error}=await db.from('hospital_doctors').insert({hospital_id:hid,full_name:$('dName').value.trim(),specialty:$('dSpec').value.trim(),professional_registration_number:$('dReg').value.trim()||null,working_days:$('dDays').value.split(',').map(Number),working_hours:{start:$('dStart').value||'09:00',end:$('dEnd').value||'17:00'},created_by:user.id,status:'pending_review'});if(error)throw error;toast('Doctor submitted for admin approval');await renderPage()}catch(err){toast(err.message,true)}};
+  $('doctorForm').onsubmit=async e=>{e.preventDefault();const b=e.currentTarget.querySelector('button');if(b.disabled)return;b.disabled=true;try{const username=$('doctorUsername').value.trim().toLowerCase();if(!/^[a-z][a-z0-9_]{2,23}$/.test(username)){toast('Enter the exact BloodLink username.',true);return;}const res=await db.rpc('invite_doctor_by_username',{p_hospital_id:hid,p_username:username});if(res.error)throw res.error;$('doctorUsername').value='';toast('If the username can receive an invitation, it will appear in that account.');}catch{toast('Couldn’t send the invitation. Try again later.',true);}finally{b.disabled=false;}};
   $('slotForm').onsubmit=async e=>{e.preventDefault();try{const did=$('sDoctor').value;const start=$('sStart').value,end=$('sEnd').value,duration=Number($('sDuration').value),cap=Number($('sCapacity').value);if(!did||!$('sDate').value||!start||!end||duration<5||cap<1)throw Error('Complete all slot fields');let cur=new Date($('sDate').value+'T'+start+':00'),last=new Date($('sDate').value+'T'+end+':00');if(last<=cur)throw Error('Last slot start must be after first slot start');const rows=[];while(cur<=last&&rows.length<100){const fin=new Date(cur.getTime()+duration*60000);rows.push({hospital_id:hid,doctor_id:did,starts_at:cur.toISOString(),ends_at:fin.toISOString(),capacity:cap,created_by:user.id,is_open:true});cur=new Date(cur.getTime()+duration*60000)}const {error}=await db.from('appointment_slots').insert(rows);if(error)throw error;toast(rows.length+' slots created');await renderPage()}catch(err){toast(err.message,true)}};
   document.querySelectorAll('[data-action^="slot-"]').forEach(b=>b.onclick=async()=>{const s=slots.find(x=>x.id===b.dataset.action.slice(5));const {error}=await db.from('appointment_slots').update({is_open:!s.is_open}).eq('id',s.id);if(error)toast(error.message,true);else{toast('Slot updated');await renderPage()}});
  }else if(page==='Appointments'){
@@ -325,6 +417,26 @@ async function renderHospital(v){
    if(button.disabled)return;const approve=button.dataset.action.startsWith('link-yes-');const id=button.dataset.action.slice(approve?9:8);const controls=[...button.closest('.card').querySelectorAll('button')];controls.forEach(b=>b.disabled=true);
    try{const r=await db.rpc('review_hospital_link_request',{p_request_id:id,p_approve:approve});if(r.error||r.data!==true)throw r.error||Error('Review was not confirmed.');toast(approve?'Hospital link approved':'Hospital link declined');await renderPage();}catch(error){toast(error.message,true);}finally{controls.forEach(b=>b.disabled=false);}
   });
+ }else if(page==='Donor review'){
+  const {data,error}=await db.rpc('list_donor_applications',{p_hospital_id:hid});if(error)throw error;
+  v.innerHTML='<section class="panel"><h2>Donor verification</h2><p class="muted">Hospital staff confirm identity here. A verified doctor checks the blood group separately. Do not upload ID documents here.</p><div id="donorQueue"></div></section>';
+  const queue=$('donorQueue');
+  if(!data?.length)queue.innerHTML=empty('No donor applications.');
+  for(const applicant of data||[]){
+   const form=document.createElement('form');form.className='notice';
+   form.innerHTML='<h3>'+esc(applicant.display_name)+'</h3><p>@'+esc(applicant.username||'')+' · '+esc(applicant.status)+'</p>';
+   if(applicant.status==='pending_review'){
+    form.insertAdjacentHTML('beforeend',(applicant.identity_verified?'<p>Identity confirmed.</p>':'<label class="field"><input type="checkbox" name="identity" style="width:auto"> I confirmed this person’s identity</label>')+'<div class="actions"><button class="btn primary" type="submit">Save identity review</button><button class="btn danger" type="submit" value="reject">Reject application</button></div><p role="status"></p>');
+    form.onsubmit=async e=>{e.preventDefault();const b=e.submitter;if(!b||b.disabled)return;const r=b.value==='reject';
+     const checked=form.elements.namedItem('identity')?.checked||false,group=null,p=form.querySelector('[role=status]');
+     if(!r&&!(checked||group)){p.textContent='Confirm identity first.';return;}
+     const controls=form.querySelectorAll('button');controls.forEach(c=>c.disabled=true);
+     try{const x=await db.rpc('review_donor_application',{p_user_id:applicant.user_id,p_identity_verified:checked,p_blood_group:group,p_reject:r});if(x.error)throw x.error;await renderPage();}
+     catch{p.textContent='Identity review not saved. Try again or check your access.';}finally{controls.forEach(c=>c.disabled=false);}
+    };
+   }
+   queue.append(form);
+  }
  }else if(page==='Blood requests'){
   const result=await db.rpc('list_hospital_blood_reviews',{p_hospital_id:hid});
   if(result.error)throw result.error;
@@ -342,8 +454,8 @@ async function renderHospital(v){
    catch(error){toast(error.message,true);}finally{siblings.forEach(b=>b.disabled=false);}
   };
  }else if(page==='Patient records'){
-  v.innerHTML='<div class="panel"><h2>Patient records</h2><p class="muted">Search is limited to records the hospital is authorised to access. Patient sharing should be requested when records from other hospitals are needed.</p><form id="patientSearch">'+field('Patient profile ID','patientId','Paste patient UUID')+'<button class="btn primary">Open authorised profile</button></form><div id="patientResult"></div></div>';
-  $('patientSearch').onsubmit=async e=>{e.preventDefault();const id=$('patientId').value.trim();const {data:p,error}=await db.from('profiles').select('id,display_name,area,blood_group,blood_group_verified,activation_status').eq('id',id).maybeSingle();if(error||!p){$('patientResult').innerHTML=empty('Profile not found or access not permitted. Ask the patient to share their record.');return}const {data:enc}=await db.from('patient_encounters').select('*').eq('patient_id',id).eq('hospital_id',hid).order('visit_at',{ascending:false});$('patientResult').innerHTML='<div class="card"><div class="grow"><h3>'+esc(p.display_name)+'</h3><div class="muted">'+esc(p.area)+' · Blood group '+esc(p.blood_group||'not provided')+' · '+(p.blood_group_verified?'verified':'unverified')+'</div></div></div><h3>Visits to this hospital</h3>'+((enc||[]).map(x=>card(x.reason,dateTime(x.visit_at),esc([x.diagnosis,x.procedures?JSON.stringify(x.procedures):'',x.treatment_plan,x.follow_up].filter(Boolean).join(' · ')))).join('')||empty('No visits recorded at this hospital.'))};
+  v.innerHTML='<div class="panel"><h2>Patient records</h2><p class="muted">Search is limited to records the hospital is authorised to access. Patient sharing should be requested when records from other hospitals are needed.</p><form id="patientSearch">'+field('Exact patient username','patientId','e.g. patient_name')+'<button class="btn primary">Open authorised profile</button></form><div id="patientResult"></div></div>';
+  $('patientSearch').onsubmit=async e=>{e.preventDefault();const found=await db.rpc('lookup_bloodlink_username',{p_username:$('patientId').value.trim(),p_hospital_id:hid});const id=found.data?.[0]?.user_id;if(found.error||!id){$('patientResult').innerHTML=empty('No linked patient matches that username.');return;}const {data:p,error}=await db.from('profiles').select('id,display_name,area,blood_group,blood_group_verified,activation_status').eq('id',id).maybeSingle();if(error||!p){$('patientResult').innerHTML=empty('Profile not found or access not permitted. Ask the patient to share their record.');return}const {data:enc}=await db.from('patient_encounters').select('*').eq('patient_id',id).eq('hospital_id',hid).order('visit_at',{ascending:false});$('patientResult').innerHTML='<div class="card"><div class="grow"><h3>'+esc(p.display_name)+'</h3><div class="muted">'+esc(p.area)+' · Blood group '+esc(p.blood_group||'not provided')+' · '+(p.blood_group_verified?'verified':'unverified')+'</div></div></div><h3>Visits to this hospital</h3>'+((enc||[]).map(x=>card(x.reason,dateTime(x.visit_at),esc([x.diagnosis,x.procedures?JSON.stringify(x.procedures):'',x.treatment_plan,x.follow_up].filter(Boolean).join(' · ')))).join('')||empty('No visits recorded at this hospital.'))};
  }else if(page==='Notifications'){
   const {data:n}=await db.from('app_notifications').select('*').eq('user_id',user.id).order('created_at',{ascending:false}).limit(100);v.innerHTML='<div class="panel"><h2>Notifications</h2>'+((n||[]).map(x=>card(x.title,dateTime(x.created_at),esc(x.body))).join('')||empty('No notifications.'))+'</div>';
  }
@@ -363,7 +475,7 @@ async function renderAdmin(v){
  }else if(page==='Doctors'){
   const {data:d,error}=await db.from('hospital_doctors').select('*,hospitals(name)').order('created_at',{ascending:false});if(error)throw error;
   v.innerHTML='<div class="panel"><h2>Doctor approvals</h2>'+((d||[]).map(x=>card(x.full_name,x.specialty+' · '+(x.hospitals?.name||'Hospital')+' · '+x.status,'<p class="muted">Registration: '+esc(x.professional_registration_number||'Not supplied')+' · Working days: '+esc((x.working_days||[]).join(', '))+'</p>',x.status==='pending_review'?btn('Approve','doctor-active-'+x.id,'primary')+btn('Reject','doctor-rejected-'+x.id,'danger'):x.status==='active'?btn('Suspend','doctor-suspended-'+x.id,'danger'):'')).join('')||empty('No doctor applications.'))+'</div>';
-  document.querySelectorAll('[data-action^="doctor-"]').forEach(b=>b.onclick=async()=>{const action=parseAction(b.dataset.action);if(!action)return;const [status,id]=action;const {error}=await db.from('hospital_doctors').update({status,approved_by:user.id,approved_at:status==='active'?new Date().toISOString():null}).eq('id',id);if(error)toast(error.message,true);else{toast('Doctor status updated');await renderPage()}});
+  document.querySelectorAll('[data-action^="doctor-"]').forEach(b=>b.onclick=async()=>{const action=parseAction(b.dataset.action);if(!action)return;const [status,id]=action;const {error}=await db.rpc('platform_review_doctor',{p_doctor_id:id,p_next_status:status});if(error)toast(error.message,true);else{toast('Doctor status updated');await renderPage()}});
  }else if(page==='Settings'){
   const {data:s}=await db.from('health_platform_settings').select('*').order('key');v.innerHTML='<div class="panel"><h2>Platform settings</h2><p class="muted">Settings that affect users and hospitals. Changes apply to future operations.</p>'+((s||[]).map(x=>'<div class="card"><div class="grow"><h3>'+esc(x.key)+'</h3><div class="muted">'+esc(JSON.stringify(x.value))+'</div></div></div>').join('')||empty('No settings.'))+'</div><div class="panel"><h2>Review queues</h2><p class="muted">Profile activation, hospital approvals and doctor verification are handled in their respective sections.</p></div>';
  }else if(page==='Notifications'){

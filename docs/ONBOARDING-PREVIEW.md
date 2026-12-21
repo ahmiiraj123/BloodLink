@@ -1,0 +1,7 @@
+# BloodLink onboarding preview
+1. Add a private, unique username registry with self-only read and verified-email onboarding RPC. Capture only name, area and username. Keep existing hospital and clinician authorization rules.
+2. Gate the personal and donation browser workspaces before the first dashboard. Existing personal users complete the same setup on next sign-in. Hospital registration uses a separate entry point with no role granted by sign-up.
+3. Let on-site hospital applicants capture facility latitude, longitude, reported accuracy and altitude (when provided). Review facility location before directions are shown. Request current patient location only for browser-local nearby sorting; do not store home locations.
+4. Stage hospital-led clinician invitations and donor verification for isolated testing. A username is not proof of identity and is not permission to read a patient's records.
+5. Do not request or upload real ID cards in this public preview. Before adding that workflow, choose the issuing regions/acceptable IDs, identity verification process, retention and deletion rules, and restricted storage/access. An unverified ID number or image cannot establish one person per account.
+6. Test with fictional profiles, duplicate handle requests, mobile geolocation permissions, owner/doctor/hospital separation and no raw user location sent to the backend. Use no clinical records or donor outreach.

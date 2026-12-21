@@ -151,9 +151,44 @@ select pg_temp.as_actor(2);
 select public.review_hospital_link_request(current_setting('bloodlink.donor_link')::uuid,true,'Fixture approval');
 select pg_temp.as_actor(5);
 select public.activate_my_profile();
+select public.apply_to_be_donor();
+select pg_temp.as_actor(6);
+select public.apply_to_be_donor();
+do $$
+begin
+  perform public.review_donor_application(pg_temp.fixture_id(6),true,'A+');
+  raise exception 'Donor verified their own identity';
+exception when insufficient_privilege then null;
+end $$;
+select 'An applicant cannot verify their own identity' test;
+select pg_temp.as_actor(3);
+do $$
+begin
+  perform public.verify_donor_blood_group(pg_temp.fixture_id(5),'O-');
+  raise exception 'Legacy caller bypassed identity verification';
+exception when invalid_parameter_value then null;
+end $$;
+select pg_temp.as_actor(2);
+select 'The old verification endpoint cannot bypass identity confirmation' test;
+select pg_temp.assert_ok((select count(*)=2 from public.list_donor_applications(pg_temp.fixture_id(20))),
+  'The linked hospital sees its own donor applications only') test;
+select public.review_donor_application(pg_temp.fixture_id(5),true,null);
+select pg_temp.as_actor(5);
+select pg_temp.assert_ok((select status='pending_review' and identity_verified and not blood_group_verified
+  from public.my_donor_application()),'Checking identity alone does not verify the donor blood group') test;
+select pg_temp.as_actor(2);
+do $$
+begin
+  perform public.review_donor_application(pg_temp.fixture_id(5),false,'O-');
+  raise exception 'Hospital manager unexpectedly attested a blood group';
+exception when insufficient_privilege then null;
+end $$;
+select 'Hospital administrative ownership does not confer clinical verification authority' test;
+select public.review_donor_application(pg_temp.fixture_id(6),true,null);
 select pg_temp.as_actor(3);
 select public.verify_donor_blood_group(pg_temp.fixture_id(5),'O-');
-select public.verify_donor_blood_group(pg_temp.fixture_id(6),'A+');
+select public.review_donor_application(pg_temp.fixture_id(6),false,'A+');
+select 'An active bound clinician can attest blood groups after a separate identity check' test;
 
 select pg_temp.as_actor(1);
 select pg_temp.assert_ok(exists(select 1 from public.profiles where id=pg_temp.fixture_id(5) and blood_group_verified and contact_opt_in),
@@ -289,4 +324,66 @@ select pg_temp.as_actor(2);
 select set_config('fixture.storage.operation','storage.object.get_authenticated',false);
 select pg_temp.assert_ok(not exists(select 1 from storage.objects where bucket_id='health-records'),
   'Revoking consent removes document access on the next download attempt') test;
+set role authenticated;
+select pg_temp.as_actor(1);
+select pg_temp.assert_ok((public.my_bloodlink_onboarding()->>'complete')='false','Personal account starts without a completed profile') test;
+select public.complete_my_bloodlink_onboarding('Training Patient','Training Area','Training_Patient');
+select pg_temp.assert_ok((public.my_bloodlink_onboarding()->>'username')='training_patient','Private username normalized and persisted') test;
+select pg_temp.as_actor(6);
+do $$
+begin
+  perform public.complete_my_bloodlink_onboarding('Second Patient','Training Area','TRAINING_PATIENT');
+  raise exception 'Duplicate username was accepted';
+exception when unique_violation then null;
+end $$;
+select 'Case-insensitive username duplication is rejected' test;
+select pg_temp.assert_ok((public.my_bloodlink_onboarding()->>'complete')='false','Another account cannot read the first username') test;
+reset role;
+-- Role assignment uses only exact, private, user-selected usernames.
+set role authenticated;
+select pg_temp.as_actor(6);
+select public.complete_my_bloodlink_onboarding('Fictional Future Clinician','Training Area','clinician_invitee');
+do $$
+begin
+  insert into public.hospital_memberships(hospital_id,user_id,status) values(pg_temp.fixture_id(20),auth.uid(),'pending_review');
+  raise exception 'An ordinary user could create a doctor membership';
+exception when insufficient_privilege then null;
+end $$;
+do $$
+begin
+  perform public.invite_doctor_by_username(pg_temp.fixture_id(20),'clinician_invitee');
+  raise exception 'An ordinary user could send a doctor invitation';
+exception when insufficient_privilege then null;
+end $$;
+select 'A normal user cannot self-apply for doctor access or invite themselves' test;
+select pg_temp.as_actor(2);
+select pg_temp.assert_ok(public.invite_doctor_by_username(pg_temp.fixture_id(20),'nobody_known'),
+ 'A missing username cannot be inferred from the invite acknowledgement') test;
+select pg_temp.assert_ok(public.invite_doctor_by_username(pg_temp.fixture_id(20),' CLINICIAN_INVITEE '),
+ 'The verified hospital can send an invitation using an exact normalized username') test;
+select pg_temp.as_actor(1);
+select pg_temp.assert_ok(not exists(select 1 from public.list_my_doctor_invites()),
+ 'Another patient cannot see the invitation') test;
+select pg_temp.as_actor(6);
+select pg_temp.assert_ok(not exists(select 1 from public.list_my_doctor_profiles()),
+ 'The invitation alone grants no access to doctor data') test;
+select set_config('bloodlink.new_doctor',(public.accept_doctor_invite(
+ (select invite_id from public.list_my_doctor_invites()),'Fixture Future Doctor','DEMO-ONLY-2','Training'))::text,false);
+select pg_temp.assert_ok(not exists(select 1 from public.list_my_doctor_profiles()),
+ 'Accepting an invitation does not grant access before approval') test;
+select pg_temp.as_actor(2);
+do $$
+begin
+  update public.hospital_doctors set status='active' where id=current_setting('bloodlink.new_doctor')::uuid;
+  raise exception 'Hospital bypassed platform approval';
+exception when raise_exception then
+  if sqlerrm <> 'Only a platform administrator can approve or change a doctor verification status' then raise; end if;
+end $$;
+select 'Hospital cannot activate the clinician before platform approval' test;
+select pg_temp.as_actor(4,'aal2');
+select public.platform_review_doctor(current_setting('bloodlink.new_doctor')::uuid,'active');
+select pg_temp.as_actor(6);
+select pg_temp.assert_ok(exists(select 1 from public.list_my_doctor_profiles()
+ where doctor_id=current_setting('bloodlink.new_doctor')::uuid),
+ 'Only a consented approved doctor reaches the existing doctor workspace') test;
 reset role;
