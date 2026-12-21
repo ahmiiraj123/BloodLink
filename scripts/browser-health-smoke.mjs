@@ -108,6 +108,7 @@ try{
     if(method==='POST'&&name==='patient_conditions'&&uid===patient){assert.equal(body.patient_id,patient);assert.equal(body.source_type,'patient_reported');state.conditions.push({...body,id:id(10),status:'active'});state.writes.push(name);await reply(null,201);return;}
     if(method==='PATCH'&&name==='profiles'&&uid===patient){Object.assign(profiles[0],body);state.writes.push(name);await reply([profiles[0]]);return;}
     const tables={profiles:state.profiles,user_roles:profiles.map(x=>({user_id:x.id,role:'basic_user'})),hospitals:directory,hospital_doctors:cards,hospital_link_requests:state.links,appointments:state.appointments,patient_conditions:state.conditions,health_record_shares:state.shares,app_notifications:state.notifications,patient_allergies:[],patient_medications:[],patient_encounters:[],patient_test_results:[],appointment_slots:[]};
+    if(name==='profiles' && (!u.searchParams.has('select') || u.searchParams.get('select').split(',').some(f=>['*','contact_phone','blood_group_verified_at','blood_group_verified_by','hospital_link_changed_at','updated_by'].includes(f)))){await fail('Restricted profile projection',403);return;}
     if(method!=='GET'||!(name in tables)){state.unexpected.push(method+' '+p);await fail('Unexpected fixture query');return;}
     let rows=tables[name];
     for(const [field,query] of u.searchParams){
