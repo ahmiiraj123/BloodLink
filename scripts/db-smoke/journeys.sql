@@ -387,3 +387,13 @@ select pg_temp.assert_ok(exists(select 1 from public.list_my_doctor_profiles()
  where doctor_id=current_setting('bloodlink.new_doctor')::uuid),
  'Only a consented approved doctor reaches the existing doctor workspace') test;
 reset role;
+
+insert into auth.users(id,email,email_confirmed_at) values(pg_temp.fixture_id(7),'first-profile@bloodlink.invalid',now());
+insert into auth.sessions(id,user_id) values(pg_temp.fixture_id(107),pg_temp.fixture_id(7));
+set role authenticated;
+select pg_temp.as_actor(7);
+select pg_temp.assert_ok((public.complete_my_bloodlink_onboarding('First Profile','Training Area','first_profile')->>'username')='first_profile',
+ 'Verified account with no profile row can finish onboarding') test;
+select pg_temp.assert_ok(exists(select 1 from public.profiles where id=pg_temp.fixture_id(7) and not is_available and not contact_opt_in),
+ 'New profile remains unavailable as a donor and opted out of contact') test;
+reset role;
