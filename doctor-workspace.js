@@ -20,7 +20,7 @@ function gate(title,msg,{signin=false,retry=false}={}){
  $("gate").hidden=false;$("workspace").hidden=true;
  $("gate-title").textContent=title;$("gate-message").textContent=msg;
  $("gate-link").hidden=!signin;$("gate-retry").hidden=!retry;
- $("appointments").replaceChildren();
+ $("appointments").replaceChildren();clearDonorReviews();
 }
 const current=()=>profiles.find(x=>x.doctor_id===$("doctor-select").value);
 let schedReq=0;
@@ -77,7 +77,34 @@ async function activate(session){
 }
 async function boot(){const r=await db.auth.getSession();if(r.error){gate("Could not check sign-in","Try again.",{retry:true});return}await activate(r.data.session)}
 $("gate-retry").addEventListener("click",boot);
-$("doctor-select").addEventListener("change",()=>{profileFields();void loadAppointments();});
+let reviewLoad=0;
+function clearDonorReviews() {
+ ++reviewLoad;$("donor-review-list").replaceChildren();$("donor-review-status").textContent="";$("load-donor-reviews").disabled=false;
+}
+async function donorReviews(){
+ const doctor=current();if(!doctor?.hospital_id||!userId)return;
+ const n=++reviewLoad,alive=()=>n===reviewLoad&&current()?.doctor_id===doctor.doctor_id&&userId;
+ const status=$("donor-review-status"),list=$("donor-review-list"),load=$("load-donor-reviews");load.disabled=true;list.replaceChildren();status.textContent="Loading donor reviews…";
+ try{
+  const result=await db.rpc("list_donor_applications",{p_hospital_id:doctor.hospital_id});
+  if(!alive())return;
+  if(result.error)throw result.error;
+  const entries=(result.data||[]).filter(a=>a.status==="pending_review"&&a.identity_verified);
+  status.textContent=entries.length?"Identity confirmed. Submit a blood group only after clinical verification.":"No donor applications ready for blood-group review.";
+  for(const item of entries){
+   const form=document.createElement("form"),heading=document.createElement("strong"),label=document.createElement("label"),select=document.createElement("select"),button=document.createElement("button"),feedback=document.createElement("p");
+   heading.textContent=item.display_name||item.username||"Donor applicant";label.textContent=" Verified blood group ";select.required=true;select.add(new Option("Choose group",""));for(const g of ["A+","A-","B+","B-","AB+","AB-","O+","O-"])select.add(new Option(g,g));
+   button.type="submit";button.textContent="Confirm blood group";feedback.setAttribute("role","status");label.append(select);form.append(heading,label,button,feedback);list.append(form);
+   form.onsubmit=async event=>{event.preventDefault();if(!alive()||button.disabled||!select.value)return;button.disabled=true;
+    try{const x=await db.rpc("review_donor_application",{p_user_id:item.user_id,p_identity_verified:false,p_blood_group:select.value,p_reject:false});if(!alive())return;if(x.error||x.data!==true)throw Error();form.replaceChildren(document.createTextNode("Blood group verified."));}
+    catch{if(alive())feedback.textContent="Could not save. Check your access and reload the queue.";}finally{button.disabled=false;}
+   };
+  }
+ }catch{if(alive())status.textContent="Could not load donor reviews.";}
+ finally{if(alive())load.disabled=false;}
+}
+$("load-donor-reviews").addEventListener("click",donorReviews);
+$("doctor-select").addEventListener("change",()=>{clearDonorReviews();profileFields();void loadAppointments();});
 $("from-date").addEventListener("change",loadAppointments);
 $("refresh").addEventListener("click",()=>{void loadAppointments();void profileFields();});
 $("doctor-form").addEventListener("submit",async e=>{
