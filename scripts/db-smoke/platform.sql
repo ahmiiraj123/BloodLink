@@ -3,6 +3,9 @@
 create role anon nologin;
 create role authenticated nologin;
 create role service_role nologin bypassrls;
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
 create schema auth;
 create schema storage;
 grant usage on schema auth, storage to anon, authenticated, service_role;
@@ -28,3 +31,10 @@ alter table storage.objects enable row level security;
 grant select, insert, delete on storage.objects to authenticated;
 -- Hosted Supabase's platform helper is referenced by a historical REVOKE.
 create function public.rls_auto_enable() returns event_trigger language plpgsql as $$ begin end $$;
+
+-- Emulate the trusted Storage API's operation context solely for policy tests.
+create function storage.allow_any_operation(operations text[]) returns boolean
+language sql stable as $$
+  select coalesce(regexp_replace(current_setting('fixture.storage.operation',true),'^storage[.]','')
+        = any(array(select regexp_replace(operation,'^storage[.]','') from unnest(operations) operation)),false);
+$$;

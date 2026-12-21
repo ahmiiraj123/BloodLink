@@ -237,3 +237,56 @@ select pg_temp.assert_ok((select status='fulfilled' and fulfilled_at is not null
   from public.blood_requests where id=current_setting('bloodlink.request')::uuid),
   'Patient can see the request was fulfilled') test;
 reset role;
+
+-- Keep the public client outside every application relation, irrespective of RLS.
+do $$
+begin
+  if exists (
+    select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relkind in ('r','p','v','m','f')
+    and has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+  ) then raise exception 'Anonymous role still has application relation privileges'; end if;
+  if not has_table_privilege('authenticated','public.appointments','SELECT')
+  then raise exception 'Existing signed-in appointments lost access'; end if;
+end $$;
+select 'No anonymous grants to application relations; signed-in appointment grants preserved' as test;
+
+reset role;
+insert into storage.objects(bucket_id,name)
+values ('health-records',pg_temp.fixture_id(1)::text || '/fictional-document.pdf');
+set role authenticated;
+select pg_temp.as_actor(1);
+select set_config('fixture.storage.operation','storage.object.get_authenticated',false);
+select pg_temp.assert_ok((select count(*)=1 from storage.objects where bucket_id='health-records'),
+  'Patient can download their own private document with an authenticated session') test;
+select pg_temp.as_actor(6);
+select pg_temp.assert_ok(not exists(select 1 from storage.objects where bucket_id='health-records'),
+  'Unrelated patients cannot download another patient document') test;
+select pg_temp.as_actor(2);
+select pg_temp.assert_ok(not exists(select 1 from storage.objects where bucket_id='health-records'),
+  'Hospital cannot download patient documents without document-specific consent') test;
+select pg_temp.as_actor(1);
+select set_config('bloodlink.document_share',public.grant_health_record_share(pg_temp.fixture_id(20),array['documents'],7)::text,false);
+select pg_temp.as_actor(2);
+select pg_temp.assert_ok(exists(select 1 from storage.objects where bucket_id='health-records'),
+  'Approved hospital can download document while consent is active') test;
+select set_config('fixture.storage.operation','storage.object.sign',false);
+select pg_temp.assert_ok(not exists(select 1 from storage.objects where bucket_id='health-records'),
+  'Approved hospital cannot create public bearer download links') test;
+select pg_temp.as_actor(1);
+select set_config('fixture.storage.operation','storage.object.sign_many',false);
+select pg_temp.assert_ok(not exists(select 1 from storage.objects where bucket_id='health-records'),
+  'Patient cannot create bearer links in bulk for health files') test;
+select set_config('fixture.storage.operation','storage.object.sign_upload_url',false);
+do $$ begin
+  insert into storage.objects(bucket_id,name) values('health-records',auth.uid()::text || '/signed.pdf');
+  raise exception 'A signed upload policy unexpectedly passed';
+exception when insufficient_privilege then null;
+end $$;
+select 'Bearer upload requests are also denied' as test;
+select public.revoke_health_record_share(current_setting('bloodlink.document_share')::uuid);
+select pg_temp.as_actor(2);
+select set_config('fixture.storage.operation','storage.object.get_authenticated',false);
+select pg_temp.assert_ok(not exists(select 1 from storage.objects where bucket_id='health-records'),
+  'Revoking consent removes document access on the next download attempt') test;
+reset role;
