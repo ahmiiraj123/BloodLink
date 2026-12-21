@@ -8,8 +8,8 @@ const require = createRequire(process.env.BL_TEST_DEPS ? resolve(process.env.BL_
 const {chromium} = require('playwright');
 const umd = await readFile(resolve(dirname(require.resolve('@supabase/supabase-js/package.json')), 'dist/umd/supabase.js'), 'utf8');
 const root = new URL('../',import.meta.url);
-const files = new Set(['index.html','health.html','doctor.html','doctor-workspace.js','admin.html','bloodlink-health.css','bloodlink-home.css','bloodlink-staff.css']);
-const types = {html:'text/html',js:'text/javascript',css:'text/css'};
+const files = new Set(['index.html','health.html','doctor.html','doctor-workspace.js','admin.html','bloodlink-health.css','bloodlink-home.css','bloodlink-staff.css','bloodlink-auth.mjs','reset.html']);
+const types = {html:'text/html',js:'text/javascript',mjs:'text/javascript',css:'text/css'};
 const server=createServer(async (req,res)=>{
  const path=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
  if(!files.has(path)){res.writeHead(404).end();return;}
@@ -59,9 +59,13 @@ try{
    let uid;
    try{uid=JSON.parse(Buffer.from(req.headers().authorization.split('.')[1],'base64url').toString()).sub;}catch{}
    if(p==='/auth/v1/signup'){
+    if(body.email==='duplicate@bloodlink.invalid'){
+     state.duplicateAttempts=(state.duplicateAttempts||0)+1;await reply({code:'user_already_exists',error_code:'user_already_exists',message:'User already registered'},422);return;
+    }
     assert.equal(body.email,'patient@bloodlink.invalid');assert.equal(body.data.display_name,'Fictional Patient');
     state.accounts.set(body.email,patient);state.writes.push('signup');await reply(session(patient,body.email));return;
    }
+   if(p==='/auth/v1/recover'){assert.equal(body.email,'reset@bloodlink.invalid');state.resetRequests=(state.resetRequests||0)+1;await reply({});return;}
    if(p==='/auth/v1/token'){
     assert.ok(state.accounts.has(body.email));await reply(session(state.accounts.get(body.email),body.email));return;
    }
@@ -116,10 +120,33 @@ try{
  const visible=(p,text)=>p.getByText(text,{exact:false}).first().waitFor();
  const noOverflow=async p=>{const layout=await p.evaluate(()=>({viewport:innerWidth,page:document.documentElement.scrollWidth,wide:[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).slice(0,8).map(e=>[e.tagName,e.id,e.className,e.getBoundingClientRect().right])}));assert.ok(layout.page<=layout.viewport,JSON.stringify(layout));};
  const signIn=async(p,email)=>{
-  await p.goto(origin+'/health.html');await p.getByRole('button',{name:'I already have an account'}).click();
+  await p.goto(origin+'/health.html');await p.locator('#toggleLogin').click();
   await p.locator('#authEmail').fill(email);await p.locator('#authPassword').fill('Local-fixture-only-Password12');
-  await p.getByRole('button',{name:'Log in',exact:true}).click();await p.locator('#workspace').waitFor();
+  await p.locator('#authForm button[type=submit]').click();await p.locator('#workspace').waitFor();
  };
+ const authPage=await make(360);
+ await authPage.goto(origin+'/index.html');await authPage.locator('#headerSignIn').click();
+ assert.equal(await authPage.locator('#auth-signin').getAttribute('aria-pressed'),'true');
+ await authPage.locator('#auth-register').click();
+ await authPage.locator('#email').fill('duplicate@bloodlink.invalid');
+ await authPage.locator('#password').fill('Local-fixture-only-Password12');
+ await authPage.locator('#auth-submit').click();
+ await visible(authPage,'If you can register with this email');
+ assert.equal(await authPage.locator('#auth-signin').getAttribute('aria-pressed'),'true');
+ assert.equal(await authPage.locator('#password').inputValue(),'');
+ assert.equal(state.accounts.has('duplicate@bloodlink.invalid'),false);
+ assert.equal(state.duplicateAttempts,1);
+ await noOverflow(authPage);
+ console.log('PASS mobile sign-in navigation and non-disclosing duplicate registration');
+ await authPage.getByRole('link',{name:'Forgot password?'}).click();
+ await authPage.locator('#resetEmail').fill('reset@bloodlink.invalid');
+ await authPage.getByRole('button',{name:'Send reset link'}).click();
+ await visible(authPage,'If this address can receive a reset link');
+ assert.equal(state.resetRequests,1);
+ assert.equal(await authPage.locator('#changePassword').isVisible(),false);
+ await noOverflow(authPage);
+ console.log('PASS password reset form and recovery-only password change');
+
  const p=await make(360);
  await p.goto(origin+'/health.html');await noOverflow(p);
  await p.locator('#authName').fill('Fictional Patient');await p.locator('#authEmail').fill('patient@bloodlink.invalid');await p.locator('#authPassword').fill('Local-fixture-only-Password12');

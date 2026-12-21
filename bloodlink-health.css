@@ -59,3 +59,11 @@ form .btn { margin-block: 7px 2px; }
   .toast { inset: auto 16px 16px; }
 }
 @media(prefers-reduced-motion:reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+
+.bl-auth-modes{display:flex;gap:5px;flex-wrap:wrap;background:#f0f6f3;padding:4px;border-radius:13px;margin:12px 0}
+.bl-auth-modes button{min-height:44px;flex:1 1 auto;padding:6px 10px;border:1px solid transparent;border-radius:9px;background:transparent;color:#254e45;font-weight:800}
+.bl-auth-modes button[aria-pressed="true"]{background:#fff;border-color:#cddfd7;color:#123e35}
+.bl-auth-result{margin:12px 0 0;font-size:14px;color:#21583d}
+.bl-auth-result:empty{margin:0}
+.bl-auth-result[data-kind="error"]{color:#9c2537}
+#authNameWrap[hidden]{display:none}

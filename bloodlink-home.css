@@ -123,3 +123,12 @@ textarea{min-height:92px;resize:vertical}
 }
 @media(max-width:375px){.top .tag{display:none}.hero{padding:19px 16px}.kicker{font-size:10px;letter-spacing:.12em}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* Public account actions */
+.bl-auth-modes{display:flex;gap:5px;flex-wrap:wrap;background:#f5f3f3;padding:4px;border-radius:13px;margin:12px 0}
+.bl-auth-modes button{min-height:44px;flex:1 1 auto;padding:6px 10px;border:1px solid transparent;border-radius:9px;background:transparent;color:#5c363e;font-weight:800}
+.bl-auth-modes button[aria-pressed="true"]{background:#fff;border-color:#e5d9dc;color:#7a1e32}
+.bl-auth-result{margin:12px 0 0;font-size:14px;color:#21583d}
+.bl-auth-result:empty{margin:0}
+.bl-auth-result[data-kind="error"]{color:#9c2537}
+@media(max-width:460px){.top-nav{gap:10px;flex-wrap:wrap}.top-nav .tag{display:none}}

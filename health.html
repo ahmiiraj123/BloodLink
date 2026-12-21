@@ -9,6 +9,14 @@
 *{box-sizing:border-box}body{margin:0;background:#f4f7f5;color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input,textarea,select{font:inherit}button{cursor:pointer}.app{max-width:1180px;margin:auto;min-height:100vh;background:#fff;box-shadow:0 0 45px #15352b0c}.top{padding:16px 22px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.brand{display:flex;gap:11px;align-items:center;font-weight:850;font-size:20px;letter-spacing:-.5px}.logo{background:var(--brand);color:white;width:36px;height:36px;display:grid;place-items:center;border-radius:12px;font-weight:900}.tag{font-size:10px;color:var(--muted);font-weight:800;letter-spacing:1.2px}.main{padding:22px;max-width:1080px;margin:auto}.hero{background:linear-gradient(120deg,#eaf6f1,#f7fbf8);border:1px solid var(--line);border-radius:22px;padding:25px;margin-bottom:18px}.eyebrow{font-size:10px;letter-spacing:1.4px;color:var(--brand);font-weight:900}.hero h1{font-size:clamp(30px,5vw,44px);line-height:1.08;letter-spacing:-1.4px;margin:10px 0}.muted{color:var(--muted);font-size:13px;line-height:1.6}.nav{display:flex;gap:7px;overflow:auto;padding:5px 0 13px;margin-bottom:8px}.nav button,.btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:11px;padding:10px 14px;font-size:12px;font-weight:800;white-space:nowrap}.nav button.active,.btn.primary{background:var(--brand);color:#fff;border-color:var(--brand)}.btn:hover{border-color:var(--brand)}.btn.danger{color:var(--red);border-color:#efc5ca}.btn.small{padding:7px 10px;font-size:11px}.panel{border:1px solid var(--line);border-radius:17px;padding:18px;margin:12px 0;background:#fff}.panel h2{font-size:21px;letter-spacing:-.5px;margin:0 0 6px}.panel h3{font-size:15px;margin:0 0 7px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}.field{display:block;font-size:12px;font-weight:800;margin:12px 0 6px}input,textarea,select{width:100%;border:1px solid #d5e1dc;border-radius:10px;padding:11px 12px;background:#fff;color:var(--ink);outline:none}input:focus,textarea:focus,select:focus{border-color:var(--brand);box-shadow:0 0 0 3px #145c5316}textarea{min-height:85px;resize:vertical}.formrow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card{border:1px solid var(--line);border-radius:13px;padding:13px;margin:9px 0;display:flex;align-items:flex-start;gap:12px}.card .grow{flex:1;min-width:0}.pill{display:inline-block;border-radius:99px;background:var(--soft);color:var(--brand);font-size:10px;font-weight:850;padding:4px 8px}.pill.warn{background:var(--amber);color:#7b4e08}.pill.red{background:#fff0f1;color:var(--red)}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.notice{padding:12px 14px;border-radius:12px;background:var(--soft);font-size:12px;color:var(--muted);margin:12px 0}.toast{position:sticky;top:8px;z-index:5;padding:12px 15px;border-radius:12px;background:#eaf6f1;border:1px solid #cce6db;margin:8px 0;display:none}.toast.error{background:#fff0f1;border-color:#f2c6cb;color:var(--red)}.empty{padding:22px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:13px;font-size:13px}.hide{display:none!important}.small{font-size:11px}.sectionhead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.stat{background:var(--soft);border-radius:13px;padding:14px}.stat strong{display:block;font-size:25px;letter-spacing:-.5px}.stat span{font-size:11px;color:var(--muted)}.maplink{color:var(--brand);font-weight:800;font-size:12px}.inline{display:flex;gap:8px;align-items:center}.inline input{flex:1}@media(max-width:700px){.main{padding:14px}.top{padding:13px}.grid,.grid.three,.formrow{grid-template-columns:1fr}.hero{padding:20px}.panel{padding:14px}.nav{margin-left:-2px}.tag{display:none}}
 </style>
 <link rel="stylesheet" href="bloodlink-health.css">
+<meta name="referrer" content="no-referrer">
+<script>
+if(new URLSearchParams(location.hash.slice(1)).get('type')==='recovery'){
+ const reset=new URL('./reset.html',location.href);
+ reset.hash=location.hash;
+ location.replace(reset);
+}
+</script>
 </head>
 <body><a class="skip-link" href="#main">Skip to content</a><div class="app">
 <header class="top"><a class="brand" href="./"><span class="logo" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2.5c2 4.4 7 7.4 7 12a7 7 0 0 1-14 0c0-4.6 5-7.6 7-12Z"/><path d="M12 10v7m-3.5-3.5h7"/></svg></span><div>BloodLink Health<div class="muted" style="font-size:11px">Patient &amp; hospital portal</div></div></a><div class="inline"><a id="doctorWorkspace" class="btn small hide" href="doctor.html">Doctor workspace</a><span id="who" class="muted"></span><button id="signout" class="btn small hide">Sign out</button></div></header>
@@ -17,9 +25,11 @@
 <section id="auth">
  <div class="hero"><div class="eyebrow">PERSONAL HEALTH PLATFORM</div><h1>Your health history.<br>All in one place.</h1><p class="muted">Manage medical history, medicines, allergies, tests and appointments. Share records with participating hospitals when you choose.</p></div>
  <div class="grid auth-grid">
-  <div class="panel"><h2 id="authTitle">Sign up as a user</h2><p class="muted">Normal signup always creates a user account.</p>
-   <form id="authForm"><label class="field">Full name<input id="authName" autocomplete="name" required></label><label class="field">Email<input id="authEmail" type="email" autocomplete="email" required></label><label class="field">Password<input id="authPassword" type="password" minlength="8" autocomplete="new-password" required></label><button class="btn primary" type="submit">Create user account</button><button class="btn" type="button" id="toggleLogin">I already have an account</button></form>
-   <p class="muted small">Email confirmation may be required before you can sign in. Use a unique password.</p>
+  <div class="panel"><h2 id="authTitle">Sign up as a user</h2><div class="bl-auth-modes" role="group" aria-label="Account action"><button type="button" data-auth-mode="signin" id="toggleLogin">Log in</button><button type="button" data-auth-mode="register" id="authRegister">Create account</button></div>
+   <p class="muted" id="authHint">Use a test account.</p>
+   <form id="authForm"><label class="field" id="authNameWrap">Full name<input id="authName" autocomplete="name" maxlength="80" required></label><label class="field">Email<input id="authEmail" type="email" autocomplete="email" required></label><label class="field">Password<input id="authPassword" type="password" minlength="12" autocomplete="new-password" required></label><button class="btn primary" type="submit">Create user account</button></form>
+   <a class="maplink" href="./reset.html">Forgot password?</a>
+   <p class="bl-auth-result" id="authResult" role="status" aria-live="polite" aria-atomic="true"></p>
   </div>
    <div id="hospitalApplicationIntro" class="panel hide"><h2>Hospital application</h2><p>Sign in first to apply. Staff tools are available only after approval.</p></div>
  </div>
@@ -31,7 +41,9 @@
 </section>
 </main><footer class="preview-footer"><strong>BloodLink test preview</strong><span>Use fictional data only. Not for emergency care or medical decisions.</span></footer></div>
 <script type="module">
+import { bindPublicAuth } from './bloodlink-auth.mjs';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+if(new URLSearchParams(location.hash.slice(1)).get('type')!=='recovery'){
 const SB_URL='https://ibhuapplvzaquftpaygz.supabase.co';
 const SB_KEY='sb_publishable_oLH40soAxtYbrmqFEptTkA_7gRZAVpW';
 
@@ -40,7 +52,7 @@ const $=id=>document.getElementById(id);
 const applying=new URLSearchParams(location.search).get('apply')==='hospital';
 let accountRead=0,application=null,openedApplication=false;
 $('hospitalApplicationIntro').classList.toggle('hide',!applying);
-let user=null, profile=null, role='basic_user', hospital=null, page='Overview', loginMode=false, doctors=[], slots=[], appointments=[], activeHospitals=[];
+let user=null, profile=null, role='basic_user', hospital=null, page='Overview', doctors=[], slots=[], appointments=[], activeHospitals=[];
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateTime=v=>v?new Date(v).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}):'—';
 let toastTimer;
@@ -358,8 +370,7 @@ async function renderAdmin(v){
   const {data:n}=await db.from('app_notifications').select('*').order('created_at',{ascending:false}).limit(100);v.innerHTML='<div class="panel"><h2>Recent notifications</h2>'+((n||[]).map(x=>card(x.title,dateTime(x.created_at),x.body)).join('')||empty('No notifications.'))+'</div>';
  }
 }
-$('authForm').onsubmit=async e=>{e.preventDefault();try{const email=$('authEmail').value.trim(),password=$('authPassword').value;if(loginMode){const {error}=await db.auth.signInWithPassword({email,password});if(error)throw error;toast('Signed in');await loadAccount()}else{const {data,error}=await db.auth.signUp({email,password,options:{data:{display_name:$('authName').value.trim()},emailRedirectTo:location.origin+location.pathname+(applying?'?apply=hospital':'')}});if(error)throw error;if(data.session){toast('Account created');await loadAccount()}else toast('Account created. Check your email to confirm, then sign in.')} }catch(err){toast(err.message,true)}};
-$('toggleLogin').onclick=()=>{loginMode=!loginMode;$('authTitle').textContent=loginMode?'Log in':'Sign up as a user';$('authName').parentElement.classList.toggle('hide',loginMode);$('authName').required=!loginMode;$('authPassword').autocomplete=loginMode?'current-password':'new-password';$('authForm').querySelector('button[type=submit]').textContent=loginMode?'Log in':'Create user account';$('toggleLogin').textContent=loginMode?'Create a new user account':'I already have an account'};
+bindPublicAuth({auth:db.auth,form:$('authForm'),email:$('authEmail'),password:$('authPassword'),name:$('authName'),nameWrap:$('authNameWrap'),title:$('authTitle'),submit:$('authForm').querySelector('button[type=submit]'),signin:$('toggleLogin'),register:$('authRegister'),notice:$('authResult'),hint:$('authHint'),registerLabel:'Create user account',signInLabel:'Log in',redirectTo:location.origin+location.pathname+(applying?'?apply=hospital':''),startMode:new URLSearchParams(location.search).get('mode'),onSignedIn:async()=>{await loadAccount();toast('Signed in');}});
 $('signout').onclick=async()=>{const {error}=await db.auth.signOut();if(error){toast('Could not sign out. Please retry.',true);return}showAuth();toast('Signed out')};
 $('nav').onclick=async e=>{
  const b=e.target.closest('[data-page]');if(!b||b.dataset.page===page)return;
@@ -374,5 +385,7 @@ $('nav').onclick=async e=>{
 document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!b)return;const a=b.dataset.action;if(a==='locate')return;});
 db.auth.onAuthStateChange((event,session)=>{if(!session){if(event==='SIGNED_OUT')showAuth();return}if(event==='SIGNED_IN'&&user?.id!==session.user.id)setTimeout(()=>{if(user?.id!==session.user.id)void loadAccount();},0)});
 loadAccount();
+
+}
 </script>
 </body></html>

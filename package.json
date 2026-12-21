@@ -9,7 +9,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "node --test scripts/test-health-workspace.mjs",
+    "test": "node --test scripts/test-health-workspace.mjs scripts/test-public-auth.mjs",
     "test:db": "node scripts/check-database.mjs",
     "test:browser": "node scripts/browser-health-smoke.mjs"
   },
