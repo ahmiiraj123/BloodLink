@@ -2,6 +2,10 @@
 
 A UK-first blood donation and blood-request mobile app for iOS and Android, built with Expo React Native, TypeScript and Supabase.
 
+## Isolated QA preview
+
+See [preview verification](docs/PREVIEW-VERIFICATION.md) for synthetic browser journeys, fresh database migration tests and release boundaries. No real patient or donor data should be entered.
+
 ## Live browser test preview
 
 Open the blood donation preview at: https://ahmiiraj123.github.io/BloodLink/
