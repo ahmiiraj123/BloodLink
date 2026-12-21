@@ -172,6 +172,27 @@ select pg_temp.as_actor(2);
 select 'The old verification endpoint cannot bypass identity confirmation' test;
 select pg_temp.assert_ok((select count(*)=2 from public.list_donor_applications(pg_temp.fixture_id(20))),
   'The linked hospital sees its own donor applications only') test;
+select pg_temp.assert_ok((select count(*)=2 from public.list_donor_verification_visits(pg_temp.fixture_id(20))),
+  'New applications queue one verification visit each') test;
+do $$ begin
+ perform public.review_donor_application(pg_temp.fixture_id(5),true,null);
+ raise exception 'Identity was accepted before verification attendance';
+exception when invalid_parameter_value then null;
+end $$;
+select public.manage_donor_verification_visit(pg_temp.fixture_id(5),now()+interval '1 day',false);
+select public.manage_donor_verification_visit(pg_temp.fixture_id(6),now()+interval '1 day',false);
+do $$ begin
+ perform public.manage_donor_verification_visit(pg_temp.fixture_id(5),null,true);
+ raise exception 'A future verification visit was marked attended';
+exception when invalid_parameter_value then null;
+end $$;
+reset role;
+update private.bloodlink_donor_verification_visits set scheduled_at=now()-interval '1 hour';
+set role authenticated;
+select pg_temp.as_actor(2);
+select public.manage_donor_verification_visit(pg_temp.fixture_id(5),null,true);
+select public.manage_donor_verification_visit(pg_temp.fixture_id(6),null,true);
+select 'Hospital can confirm attendance after the verification appointment, never before' as test;
 select public.review_donor_application(pg_temp.fixture_id(5),true,null);
 select pg_temp.as_actor(5);
 select pg_temp.assert_ok((select status='pending_review' and identity_verified and not blood_group_verified
@@ -396,4 +417,35 @@ select pg_temp.assert_ok((public.complete_my_bloodlink_onboarding('First Profile
  'Verified account with no profile row can finish onboarding') test;
 select pg_temp.assert_ok(exists(select 1 from public.profiles where id=pg_temp.fixture_id(7) and not is_available and not contact_opt_in),
  'New profile remains unavailable as a donor and opted out of contact') test;
+reset role;
+
+-- Existing participants can chat, but even an existing thread respects opt-out.
+set role authenticated;
+select pg_temp.as_actor(1);
+select set_config('bloodlink.fixture_chat',public.start_bloodlink_conversation(pg_temp.fixture_id(5),current_setting('bloodlink.request')::uuid)::text,false);
+insert into public.messages(conversation_id,sender_id,body)
+values(current_setting('bloodlink.fixture_chat')::uuid,auth.uid(),'Fictional permitted message');
+select pg_temp.as_actor(5);
+select pg_temp.assert_ok(exists(select 1 from public.messages where conversation_id=current_setting('bloodlink.fixture_chat')::uuid and body='Fictional permitted message'),
+ 'A recipient can read their own conversation') test;
+update public.profiles set allow_in_app_contact=false where id=auth.uid();
+select pg_temp.as_actor(1);
+do $$ begin
+  insert into public.messages(conversation_id,sender_id,body)
+  values(current_setting('bloodlink.fixture_chat')::uuid,auth.uid(),'Fictional after opt-out');
+  raise exception 'New messages were allowed after recipient opted out';
+exception when insufficient_privilege then null;
+end $$;
+select 'An existing conversation cannot send new messages to an opted-out recipient' as test;
+reset role;
+
+select set_config('request.jwt.claims','{}',false);
+update public.hospitals set status='suspended' where id=pg_temp.fixture_id(20);
+set role authenticated;
+select pg_temp.as_actor(5);
+select pg_temp.assert_ok((select status='pending_review' and not identity_verified and not blood_group_verified from public.my_donor_application()),
+ 'Suspended hospital moves its verified donors back to fresh review') test;
+select pg_temp.as_actor(1);
+select pg_temp.assert_ok(not exists(select 1 from public.profiles where id=pg_temp.fixture_id(5) and blood_group_verified),
+ 'A suspended verifier no longer leaves a donor verified in the directory') test;
 reset role;

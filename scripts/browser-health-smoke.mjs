@@ -77,6 +77,7 @@ try{
     if(name==='list_donor_applications'&&uid===clinician){assert.equal(body.p_hospital_id,hospitalId);await reply([{user_id:patient,display_name:'Fictional Patient',status:'pending_review',identity_verified:true}]);return;}
     if(name==='review_donor_application'&&uid===clinician){assert.equal(body.p_blood_group,'O+');assert.equal(body.p_identity_verified,false);assert.equal(body.p_user_id,patient);state.clinicalReview=true;await reply(true);return;}
     if(name==='list_my_doctor_invites'){await reply([]);return;}
+    if(name==='my_donor_application'){await reply([]);return;}
     if(name==='my_bloodlink_onboarding'){await reply({complete:state.setup.has(uid)});return;}
     if(name==='complete_my_bloodlink_onboarding'&&uid===patient){assert.equal(body.p_username,'fixture_patient');state.setup.set(uid,body.p_username);Object.assign(profiles[0],{display_name:body.p_full_name,area:body.p_area});state.writes.push('onboarding');await reply({complete:true});return;}
     if(name==='list_my_doctor_profiles'){await reply(uid===clinician?[state.doctorProfile]:[]);return;}
@@ -107,7 +108,7 @@ try{
     }
     if(method==='POST'&&name==='patient_conditions'&&uid===patient){assert.equal(body.patient_id,patient);assert.equal(body.source_type,'patient_reported');state.conditions.push({...body,id:id(10),status:'active'});state.writes.push(name);await reply(null,201);return;}
     if(method==='PATCH'&&name==='profiles'&&uid===patient){Object.assign(profiles[0],body);state.writes.push(name);await reply([profiles[0]]);return;}
-    const tables={profiles:state.profiles,user_roles:profiles.map(x=>({user_id:x.id,role:'basic_user'})),hospitals:directory,hospital_doctors:cards,hospital_link_requests:state.links,appointments:state.appointments,patient_conditions:state.conditions,health_record_shares:state.shares,app_notifications:state.notifications,patient_allergies:[],patient_medications:[],patient_encounters:[],patient_test_results:[],appointment_slots:[]};
+    const tables={profiles:state.profiles,user_roles:profiles.map(x=>({user_id:x.id,role:'basic_user'})),hospitals:directory,hospital_doctors:cards,hospital_link_requests:state.links,appointments:state.appointments,conversations:[],messages:[],patient_conditions:state.conditions,health_record_shares:state.shares,app_notifications:state.notifications,patient_allergies:[],patient_medications:[],patient_encounters:[],patient_test_results:[],appointment_slots:[]};
     if(name==='profiles' && (!u.searchParams.has('select') || u.searchParams.get('select').split(',').some(f=>['*','contact_phone','blood_group_verified_at','blood_group_verified_by','hospital_link_changed_at','updated_by'].includes(f)))){await fail('Restricted profile projection',403);return;}
     if(method!=='GET'||!(name in tables)){state.unexpected.push(method+' '+p);await fail('Unexpected fixture query');return;}
     let rows=tables[name];
@@ -189,6 +190,13 @@ try{
  assert.equal(await p.getByRole('button',{name:'Register hospital',exact:true}).count(),0);
  assert.equal(await p.locator('#doctorWorkspace').isVisible(),false);
  assert.equal(await p.getByRole('button',{name:'Link requests',exact:true}).count(),0);
+ await p.goto(origin+'/index.html');await p.waitForURL(origin+'/health.html');await p.locator('#workspace').waitFor();
+ assert.equal(await p.getByRole('button',{name:'Register hospital',exact:true}).count(),0);
+ await nav(p,'Blood donation');await visible(p,'Become a blood donor');
+ assert.equal(await p.getByRole('link',{name:'Open donation and request portal'}).count(),0);
+ assert.equal(await p.getByText('Donor dashboard',{exact:true}).count(),0);
+ await nav(p,'Messages');await visible(p,'No conversations yet.');
+ console.log('PASS signed-in legacy URL enters Health, donor tools are gated, and messages have an inbox');
  await nav(p,'My profile');await p.locator('#pArea').fill('Fictional east district');await p.locator('#pBlood').selectOption('O+');await p.getByRole('button',{name:'Save profile'}).click();await visible(p,'Profile saved');
  await nav(p,'Find hospitals');
  await p.locator('#nearbyArea').fill('Sandbox');await p.getByRole('button',{name:'Find by area'}).click();
