@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       EXPO_PUBLIC_SUPABASE_URL: https://ibhuapplvzaquftpaygz.supabase.co
       EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_oLH40soAxtYbrmqFEptTkA_7gRZAVpW
@@ -24,11 +24,19 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install
+        run: npm ci
       - name: TypeScript check
         run: npm run typecheck
       - name: Validate BloodLink Health browser script
         run: node scripts/check-health-html.mjs
+      - name: Exercise health workspace regressions
+        run: npm test
+      - name: Apply database migrations and run synthetic journeys
+        run: npm run test:db
+      - name: Install Chromium for isolated browser smoke test
+        run: npx playwright install --with-deps chromium
+      - name: Run isolated browser check
+        run: npm run test:browser
       - name: Export Expo web preview
         run: npx expo export --platform web
       - name: Upload web preview artifact
